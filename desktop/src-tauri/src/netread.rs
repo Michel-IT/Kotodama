@@ -57,6 +57,17 @@ pub trait Reader: Send {
     }
 }
 
+/// Claude's conversation timeline: one stream for the whole conversation, see `ClaudeTimeline`.
+const CLAUDE_TIMELINE: &str = "ConversationService/StreamTimeline";
+
+/// The part of a provider's answer URLs that names a stream staying open BETWEEN answers: its being open says
+/// nothing about our answer (the reader's `working()` does). Measured 06/12/2026 on Claude: the page reopens the
+/// timeline after the first answer and keeps it open, and counted as an answer in progress it made every later
+/// turn wait the 45-poll stall (47 s for "ALFA, BRAVO, CHARLIE", against 3 s on the first turn).
+pub fn long_lived_pattern(key: &str) -> Option<&'static str> {
+    (key == "anthropic").then_some(CLAUDE_TIMELINE)
+}
+
 /// The answer endpoint of a provider, as a JavaScript regular expression source: the page observer forwards
 /// only requests whose URL matches it. Kept next to `reader_for`, which recognises the same URLs.
 pub fn url_pattern(key: &str) -> Option<&'static str> {
@@ -81,7 +92,7 @@ pub fn url_pattern(key: &str) -> Option<&'static str> {
 /// other request the page makes (telemetry, history, settings).
 pub fn reader_for(key: &str, url: &str) -> Option<Box<dyn Reader>> {
     let r: Box<dyn Reader> = match key {
-        "anthropic" if url.contains("ConversationService/StreamTimeline") => Box::new(ClaudeTimeline::default()),
+        "anthropic" if url.contains(CLAUDE_TIMELINE) => Box::new(ClaudeTimeline::default()),
         "anthropic" if url.contains("/completion") => Box::new(Claude::default()),
         "openai" if url.contains("/conversation") => Box::new(OpenAi::default()),
         "deepseek" if url.contains("/chat/completion") => Box::new(DeepSeek::default()),
@@ -2645,6 +2656,14 @@ data: {f}
         c.feed(&frame("answer", "par"));
         c.end();
         assert!(!c.answer().done);
+    }
+
+    #[test]
+    fn only_the_timeline_is_a_stream_open_between_answers() {
+        let long = long_lived_pattern("anthropic").expect("Claude's timeline");
+        assert!(TIMELINE_URL.contains(long) && url_pattern("anthropic").unwrap().contains(long));
+        assert!(!"https://claude.ai/api/organizations/x/chat_conversations/y/completion".contains(long));
+        assert!(["openai", "gemini", "grok", "deepseek"].iter().all(|k| long_lived_pattern(k).is_none()));
     }
 
     #[test]

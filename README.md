@@ -2,9 +2,10 @@
 
 <img src="assets/kotodama-banner.png" alt="Kotodama" width="460">
 
-# Kotodama · Ai Prompt Builder
+# Kotodama · Ask every AI at once
 
-**All your AI assistants in one desktop app, with prompt auto-send. Fast, with no account and no telemetry.**
+**Free, open-source desktop app that sends one prompt to ChatGPT, Claude, Gemini, Grok, Perplexity, DeepSeek,
+Mistral and more, and shows the answers side by side. Reusable prompt recipes, local history, no account with us.**
 
 [![Latest release](https://img.shields.io/github/v/release/Michel-IT/Kotodama?style=for-the-badge&label=download&color=E7B24B)](../../releases)
 [![Downloads](https://img.shields.io/github/downloads/Michel-IT/Kotodama/total?style=for-the-badge&color=C8892F)](../../releases)
@@ -12,7 +13,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-1B1407?style=for-the-badge)](LICENSE)
 ![Platforms](https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-1B1407?style=for-the-badge)
 
-`ChatGPT` · `Claude` · `Gemini` · `Grok` · `Perplexity` · `Qwen` · `DeepSeek` · `Z.ai`
+`ChatGPT` · `Claude` · `Gemini` · `Grok` · `Perplexity` · `DeepSeek` · `Mistral` · `Qwen` · `Z.ai` · `Kimi` · `Poe` · `Meta AI` · `Copilot`
 
 🔗 **[kotodama.kuramalab.net](https://kotodama.kuramalab.net)**: if you like it, leave a ⭐, it really helps.
 
@@ -22,7 +23,7 @@
 
 <div align="center">
 
-<img src="assets/kotodama-screenshot.png" alt="Kotodama: ask every AI assistant at once" width="900">
+<img src="assets/kotodama-screenshot.png" alt="Kotodama sending one prompt to ChatGPT, Claude, Gemini and Perplexity, with the four answers side by side" width="900">
 
 </div>
 
@@ -43,9 +44,18 @@
 ## ✨ What is Kotodama
 
 Kotodama is a **free, open-source** desktop app that brings the main AI assistants (ChatGPT, Claude, Gemini,
-Grok, Perplexity, Qwen, DeepSeek, Z.ai…) into a **single window**, with **automatic prompt sending**. Write the
-prompt, pick the provider, send. It needs **no account** and has **no telemetry**, and Kotodama
-collects nothing from you; what you write goes only to the providers you choose.
+Grok, Perplexity, DeepSeek, Mistral, Qwen, Z.ai and more) into a **single window**. Write one prompt, pick the
+providers, send: the answers arrive **side by side**, with the links and images they cite collected in their own
+tabs. Reusable **recipes** (rephrase, summarise, reply, translate, search...) and a **local history** of your
+conversations. You need no account with us; you sign in to each AI service as usual.
+
+### 🤖 Use it from your AI agent (MCP)
+
+Kotodama is also an **MCP server**. Register it from **Settings > Integrations** and Claude Code, Codex and the
+Code tab of Claude Desktop can use it as a tool: read your recipes and, only if you allow it, your history; ask
+ChatGPT, Gemini, Perplexity and the others to **research** a question; ask Gemini or ChatGPT for an **image**.
+Every request from an agent opens a confirmation window in Kotodama: nothing is sent without your OK. The answers
+go back to the agent, and so to the AI service behind it.
 
 **Kotodama** (言霊) is a Japanese concept: the *spiritual power of words*: the idea that words can shape reality.
 Hence the project's promise: **give your words power**.
@@ -63,8 +73,9 @@ Grab the installer from the **[Releases](../../releases)** page, no account, no 
 
 ## 🔒 Privacy
 
-Kotodama has no backend, collects no data and tracks nothing: settings and recipes stay on your computer; the AI
-providers' logins live in your local profile. It's open source, so you can verify it.
+Kotodama itself tracks nothing and collects nothing, and has no server of its own. Your settings, recipes and
+history stay on your computer, and the AI providers' logins live in your local profile. It's open source, so you
+can verify it. The AI services you choose apply their own terms to what you send them.
 Details: <https://kotodama.kuramalab.net/privacy.php>
 
 ## ⚖️ Provider services and responsibility

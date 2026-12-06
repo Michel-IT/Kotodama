@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kotodama-media-export"
+description = "Enables the kotodama_media_export command without any pre-configured scope."
+commands.allow = ["kotodama_media_export"]
+
+[[permission]]
+identifier = "deny-kotodama-media-export"
+description = "Denies the kotodama_media_export command without any pre-configured scope."
+commands.deny = ["kotodama_media_export"]

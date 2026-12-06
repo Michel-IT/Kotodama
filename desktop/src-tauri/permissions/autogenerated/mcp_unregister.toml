@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-unregister"
+description = "Enables the mcp_unregister command without any pre-configured scope."
+commands.allow = ["mcp_unregister"]
+
+[[permission]]
+identifier = "deny-mcp-unregister"
+description = "Denies the mcp_unregister command without any pre-configured scope."
+commands.deny = ["mcp_unregister"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-kotodama-media-load"
+description = "Enables the kotodama_media_load command without any pre-configured scope."
+commands.allow = ["kotodama_media_load"]
+
+[[permission]]
+identifier = "deny-kotodama-media-load"
+description = "Denies the kotodama_media_load command without any pre-configured scope."
+commands.deny = ["kotodama_media_load"]

@@ -370,14 +370,15 @@ const NET_FINISH_GRACE: std::time::Duration = std::time::Duration::from_millis(3
 /// the explicit-end grace because a closed transport is weaker evidence of a finished answer than a marker.
 const NET_ORPHAN_GRACE: std::time::Duration = std::time::Duration::from_millis(20000);
 const NET_ORPHAN_KEYS: &[&str] = &["gemini"];
-/// JS literal for `window.__ktNetUrl`: the provider's answer endpoint pattern, or null (reading from the
-/// network off for this provider, or disabled with KOTO_NO_NETREAD to compare against the DOM).
+/// JS literal for `window.__ktNetUrl`: `{url, long}`, the provider's answer endpoint pattern and the part naming a
+/// stream that stays open between answers (netread::long_lived_pattern), or null (reading from the network off for
+/// this provider, or disabled with KOTO_NO_NETREAD to compare against the DOM).
 fn net_url_js(key: &str) -> String {
     if std::env::var("KOTO_NO_NETREAD").is_ok() {
         return "null".into();
     }
     crate::netread::url_pattern(key)
-        .and_then(|p| serde_json::to_string(p).ok())
+        .map(|p| serde_json::json!({ "url": p, "long": crate::netread::long_lived_pattern(key) }).to_string())
         .unwrap_or_else(|| "null".into())
 }
 /// Debug only: the last per-reader summary logged, so a change shows and a steady state does not.
@@ -530,14 +531,55 @@ fn audio_caps() -> &'static Mutex<HashMap<String, AudioCap>> {
 /// About 30 minutes of speech at the bitrates captured (26-32 kb/s). A longer stream stops being recorded.
 const AUDIO_MAX_BYTES: usize = 8 * 1024 * 1024;
 
-fn audio_dir(window: &Window) -> Result<std::path::PathBuf, String> {
-    let dir = window.app_handle().path().app_config_dir().map_err(|e| e.to_string())?.join("kotodama-audio");
+/// The files an answer produced (read-aloud audio, generated pictures). The folder keeps the name it had when it held
+/// only audio, so the files the history already points to stay where they are.
+fn media_dir(window: &Window) -> Result<std::path::PathBuf, String> {
+    media_dir_of(window.app_handle())
+}
+pub fn media_dir_of(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?.join("kotodama-audio");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }
-/// A saved audio is addressed by its bare file name, never a path: nothing outside the audio folder is reachable.
-fn audio_file_ok(name: &str) -> bool {
-    [".ogg", ".aac", ".mp3", ".m4a", ".wav", ".webm"].iter().any(|e| name.ends_with(e)) && !name.contains("..") && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+/// A saved file is addressed by its bare file name, never a path: nothing outside the media folder is reachable.
+fn media_file_ok(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    (AUDIO_EXTS.contains(&ext) || PICTURE_TYPES.iter().any(|(_, e)| *e == ext))
+        && !name.contains("..")
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+const AUDIO_EXTS: &[&str] = &["ogg", "aac", "mp3", "m4a", "wav", "webm"];
+/// Picture data URL heads the page may send, and the extension each is saved with.
+const PICTURE_TYPES: &[(&str, &str)] = &[("data:image/png;base64", "png"), ("data:image/jpeg;base64", "jpg"), ("data:image/webp;base64", "webp")];
+/// A piece of a media file name: letters, digits and '-' only.
+fn name_part(s: &str) -> String {
+    s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect()
+}
+const IMAGE_MAX_FILES: usize = 8;
+const IMAGE_MAX_BYTES: usize = 20 * 1024 * 1024;
+
+/// Saves the pictures of a delivered answer (data: URLs drawn by the page, see PICTURE_SOURCES) in the media folder.
+/// Returns `[{file}]` for the card; a picture that does not decode or is too big is left out.
+fn save_answer_images(window: &Window, bid: &str, key: &str, urls: &[String]) -> Vec<serde_json::Value> {
+    if urls.is_empty() {
+        return Vec::new();
+    }
+    let Ok(dir) = media_dir(window) else { return Vec::new() };
+    let mut out = Vec::new();
+    for (n, u) in urls.iter().take(IMAGE_MAX_FILES).enumerate() {
+        let Some((head, b64)) = u.split_once(',') else { continue };
+        let Some(ext) = PICTURE_TYPES.iter().find(|(h, _)| *h == head).map(|(_, e)| *e) else { continue };
+        let Some(bytes) = crate::audio::base64_decode(b64).filter(|b| b.len() <= IMAGE_MAX_BYTES) else { continue };
+        let file = format!("{}-{}-img{}.{ext}", name_part(bid), name_part(key), n + 1);
+        match std::fs::write(dir.join(&file), &bytes) {
+            Ok(()) => {
+                debug::log(format!("kotodama IMAGE key={key} saved {file} bytes={}", bytes.len()));
+                out.push(serde_json::json!({ "file": file }));
+            }
+            Err(e) => debug::log(format!("kotodama IMAGE key={key} save failed: {e}")),
+        }
+    }
+    out
 }
 
 /// Presses the provider's read-aloud button (`mode` "play") or presses it again to stop ("stop"). The answer
@@ -642,7 +684,7 @@ pub fn kotodama_regenerate(window: Window, old_bid: String, new_bid: String, key
         net_url = net_url_js(&key),
     );
     // Order matters: the harvest snapshots the answer on screen BEFORE the click replaces it.
-    let js = prelude + PUSH_HELPER_JS + SR_HIDE_JS + RESPONSE_ADOPT_JS + net_probe_js() + STREAM_WATCH_JS + HARVEST_JS + FIND_ACTION_JS + REGEN_CLICK_JS;
+    let js = prelude + PUSH_HELPER_JS + SR_HIDE_JS + RESPONSE_ADOPT_JS + net_probe_js() + STREAM_WATCH_JS + &harvest_js(&key) + FIND_ACTION_JS + REGEN_CLICK_JS;
     debug::log(format!("kotodama REGENERATE key={key} old={old_bid} new={new_bid}"));
     let go = move |window: Window| {
         if wv.eval(&js).is_err() {
@@ -665,23 +707,23 @@ pub fn kotodama_regenerate(window: Window, old_bid: String, new_bid: String, key
     Ok(())
 }
 
-/// A saved audio's bytes, base64, for the UI to play from a Blob (no file protocol scope to open).
+/// A saved file's bytes (audio or picture), base64, for the UI to use as a Blob (no file protocol scope to open).
 #[tauri::command]
-pub fn kotodama_audio_load(window: Window, file: String) -> Result<String, String> {
-    if !audio_file_ok(&file) {
+pub fn kotodama_media_load(window: Window, file: String) -> Result<String, String> {
+    if !media_file_ok(&file) {
         return Err("bad name".into());
     }
-    let bytes = std::fs::read(audio_dir(&window)?.join(&file)).map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(media_dir(&window)?.join(&file)).map_err(|e| e.to_string())?;
     Ok(base64_encode(&bytes))
 }
 
-/// Copies a saved audio into Downloads/Kotodama and returns where it landed, so the user can keep or share it.
+/// Copies a saved file into Downloads/Kotodama and returns where it landed, so the user can keep or share it.
 #[tauri::command]
-pub fn kotodama_audio_export(window: Window, file: String) -> Result<String, String> {
-    if !audio_file_ok(&file) {
+pub fn kotodama_media_export(window: Window, file: String) -> Result<String, String> {
+    if !media_file_ok(&file) {
         return Err("bad name".into());
     }
-    let src = audio_dir(&window)?.join(&file);
+    let src = media_dir(&window)?.join(&file);
     let dir = window.app_handle().path().download_dir().map_err(|e| e.to_string())?.join("Kotodama");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let dst = dir.join(&file);
@@ -691,15 +733,15 @@ pub fn kotodama_audio_export(window: Window, file: String) -> Result<String, Str
         use tauri_plugin_opener::OpenerExt;
         let _ = window.app_handle().opener().reveal_item_in_dir(&dst);
     }
-    debug::log(format!("kotodama audio export -> {}", dst.display()));
+    debug::log(format!("kotodama media export -> {}", dst.display()));
     Ok(dst.to_string_lossy().to_string())
 }
 
-/// Removes saved audios (a deleted conversation). Missing files are not an error.
+/// Removes saved files (a deleted conversation). Missing files are not an error.
 #[tauri::command]
-pub fn kotodama_audio_delete(window: Window, files: Vec<String>) -> Result<(), String> {
-    let dir = audio_dir(&window)?;
-    for f in files.iter().filter(|f| audio_file_ok(f)) {
+pub fn kotodama_media_delete(window: Window, files: Vec<String>) -> Result<(), String> {
+    let dir = media_dir(&window)?;
+    for f in files.iter().filter(|f| media_file_ok(f)) {
         let _ = std::fs::remove_file(dir.join(f));
     }
     Ok(())
@@ -774,9 +816,8 @@ fn handle_audio_push(window: &Window, key: &str, raw: &str) {
                 emit(&cap.bid, "error", serde_json::json!({}));
                 return;
             }
-            let safe = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>();
-            let file = format!("{}-{}-{}.{ext}", safe(&cap.bid), safe(key), safe(req));
-            match audio_dir(window).and_then(|d| std::fs::write(d.join(&file), &bytes).map_err(|e| e.to_string())) {
+            let file = format!("{}-{}-{}.{ext}", name_part(&cap.bid), name_part(key), name_part(req));
+            match media_dir(window).and_then(|d| std::fs::write(d.join(&file), &bytes).map_err(|e| e.to_string())) {
                 Ok(()) => {
                     debug::log(format!("kotodama READ-ALOUD key={key} saved {file} ms={ms} bytes={}", bytes.len()));
                     emit(&cap.bid, "saved", serde_json::json!({ "file": file, "ms": ms }));
@@ -1326,6 +1367,50 @@ fn fast_done_for(key: &str) -> bool {
     matches!(key, "openai")
 }
 
+/// How a provider shows the pictures it generates: read by the page, delivered with the answer and saved as files.
+/// The picture is a `blob:` image of the page itself, so the page draws it on a canvas and nothing is downloaded
+/// twice. A provider joins this list only after a live check on its own page.
+pub struct PictureSource {
+    pub key: &'static str,
+    /// The generated pictures.
+    pub img: &'static str,
+    /// The element of ONE answer that holds them: the answer's text is read inside it, never elsewhere.
+    pub holder: &'static str,
+    /// Present while the provider is still making the answer ("" = none known). A picture takes tens of seconds
+    /// behind a placeholder text and a stream that has already closed, so neither may end the reading meanwhile.
+    pub working: &'static str,
+    /// The provider refuses pictures in its temporary chat.
+    pub needs_normal_chat: bool,
+}
+
+const PICTURE_SOURCES: &[PictureSource] = &[
+    // Read live 06/12/2026: 1408x768, inside the answer's `message-content`.
+    PictureSource { key: "gemini", img: "single-image.generated-image img", holder: "message-content", working: "", needs_normal_chat: false },
+    // Read live 06/12/2026 on a normal chat: 1254x1254, in a gallery of the answer body, which has no answer-role
+    // element at all. Meanwhile the page shows "Thinking" and its stream is already closed (the picture came 20 s
+    // after a 6 s "done"); the turn says `in_progress` until it is `complete`. In a temporary chat ChatGPT answers
+    // that it cannot make pictures there.
+    PictureSource {
+        key: "openai",
+        img: r#"[data-testid="generated-image-gallery"] img"#,
+        holder: "[data-response-body]",
+        working: r#"[data-talvt-turn-state="in_progress"]"#,
+        needs_normal_chat: true,
+    },
+];
+
+/// The provider's pictures, when it makes some.
+pub fn picture_source(key: &str) -> Option<&'static PictureSource> {
+    PICTURE_SOURCES.iter().find(|p| p.key == key)
+}
+
+/// HARVEST_JS with this provider's picture selectors in front (`null`: no pictures read on this provider).
+fn harvest_js(key: &str) -> String {
+    let src = picture_source(key)
+        .map_or_else(|| "null".into(), |p| serde_json::json!({ "img": p.img, "holder": p.holder, "working": p.working }).to_string());
+    format!("var __kt_img = {src};\n") + HARVEST_JS
+}
+
 fn selectors_for(key: &str) -> (&'static str, &'static str) {
     HARVEST_SELECTORS
         .iter()
@@ -1346,7 +1431,8 @@ const PUSH_HELPER_JS: &str = r#"
 if (!window.__ktPush) {
   window.__ktPushNav = function(obj){
     var q = [];
-    for (var k in obj) { if (obj[k] === undefined || obj[k] === null) continue; q.push(encodeURIComponent(k)+'='+encodeURIComponent(String(obj[k]))); }
+    // Pictures (img) never go in a URL: megabytes. Without the IPC bridge an answer arrives as text only.
+    for (var k in obj) { if (obj[k] === undefined || obj[k] === null || k === 'img') continue; q.push(encodeURIComponent(k)+'='+encodeURIComponent(String(obj[k]))); }
     try { window.location.href = 'https://kotodama.result/?' + q.join('&'); } catch(e){}
   };
   window.__ktPush = function(obj){
@@ -1709,8 +1795,9 @@ const STREAM_WATCH_JS: &str = r##"
   }
   // ---- Network reading (netread.rs): copies of the ANSWER stream only, forwarded in small batches. The URL
   // pattern comes from Rust per provider (__ktNetUrl); every other request of the page is ignored. IPC only.
-  var NET_URL = null;
-  try { if (window.__ktNetUrl) NET_URL = new RegExp(window.__ktNetUrl); } catch(e){}
+  var NET_URL = null, NET_LONG = null;
+  try { if (window.__ktNetUrl) NET_URL = new RegExp(window.__ktNetUrl.url); } catch(e){}
+  try { if (window.__ktNetUrl && window.__ktNetUrl.long) NET_LONG = new RegExp(window.__ktNetUrl.long); } catch(e){}
   var netSeq = 0, netQueue = {}, netTimer = null;
   // Stream ids carry a per-document tag: the counters restart at 1 in every document, and a reload in the middle of
   // a send made the new page's first stream take the id of the old page's one, so the reader of the old stream
@@ -1787,9 +1874,11 @@ const STREAM_WATCH_JS: &str = r##"
             try { window.__ktStreamEver = (window.__ktStreamEver || 0) + 1; } catch(e){}
             var fwd = netWanted(reqUrl), nid = fwd ? 'f' + DOC + (++netSeq) : '', dec = fwd ? new TextDecoder() : null, nbid = __kt_bid;
             // The answer stream of a provider we read from the network, counted apart: the harvest must not call a
-            // silent page "finished" while it is open (see `netOpen` in the harvest).
-            if (fwd) { try { window.__ktNetOpen = (window.__ktNetOpen || 0) + 1; } catch(e){} }
-            function closed(){ try { window.__ktStreamOpen = Math.max(0, (window.__ktStreamOpen || 1) - 1); } catch(e){} if (fwd) { try { window.__ktNetOpen = Math.max(0, (window.__ktNetOpen || 1) - 1); } catch(e){} try { netSend(nid, reqUrl, dec.decode(), true, nbid); } catch(e){} } ended(sb); }
+            // silent page "finished" while it is open (see `netOpen` in the harvest). Not a stream that stays open
+            // between answers (Claude's timeline): there Rust sets `__ktNetOpen` from what the stream says.
+            var counted = fwd && !(NET_LONG && NET_LONG.test(reqUrl));
+            if (counted) { try { window.__ktNetOpen = (window.__ktNetOpen || 0) + 1; } catch(e){} }
+            function closed(){ try { window.__ktStreamOpen = Math.max(0, (window.__ktStreamOpen || 1) - 1); } catch(e){} if (counted) { try { window.__ktNetOpen = Math.max(0, (window.__ktNetOpen || 1) - 1); } catch(e){} } if (fwd) { try { netSend(nid, reqUrl, dec.decode(), true, nbid); } catch(e){} } ended(sb); }
             (function pump(){
               mine.read().then(function(r){
                 if (r.done) { closed(); return; }
@@ -2093,6 +2182,55 @@ const HARVEST_JS: &str = r##"
 (function(){
   var BID = __kt_bid, KEY = __kt_key, ANS_SEL = __kt_ans, BUSY_SEL = __kt_busy, FRESH = __kt_fresh;
   var FAST_DONE = __kt_fast;   // trust the provider's own "generating" marker, see below
+  // Generated pictures in the answer (PICTURE_SOURCES in Rust). Each loaded one adds a private-use mark carrying its
+  // own source to the text the harvest compares, so an answer made only of a picture is seen arriving and settling
+  // like text (without it Gemini's picture answers ended in `sendfail`, measured 06/12/2026). The marks never leave
+  // the page: deliver() strips them and sends the pictures themselves.
+  var IMG_SEL = (typeof __kt_img !== 'undefined' && __kt_img) ? __kt_img.img : null;
+  var IMG_HOLD = IMG_SEL ? __kt_img.holder : null;
+  var IMG_WORK = IMG_SEL ? __kt_img.working : '';
+  // The provider is still making its answer (painted or not: the hidden tab may not paint it).
+  function stillMaking(){ try { return !!IMG_WORK && !!document.querySelector(IMG_WORK); } catch(e){ return false; } }
+  var IMG_MARK_RE = /\uE000[^\uE001]*\uE001/g;
+  // Sources of the pictures already on the page before our send (null until taken, so nothing counts before it): a
+  // warm turn's previous picture is not ours. By source, not by position: ChatGPT unmounts old turns, and a
+  // regeneration redraws in the same element with a new `blob:`. Painted or not: in the hidden provider tab Gemini
+  // keeps a picture-only answer in a `display:none` container (measured 06/12/2026).
+  var imgSeen = null;
+  function answerImgs(){
+    if (!IMG_SEL || !imgSeen) return [];
+    try {
+      return Array.prototype.filter.call(document.querySelectorAll(IMG_SEL), function(i){ return i.complete && i.naturalWidth > 64 && !imgSeen[i.src]; });
+    } catch(e){ return []; }
+  }
+  // With pictures of ours on the page, the answer is the one that holds them: its text is read there or nowhere.
+  // getAnswerEl() takes painted answers only, so for a hidden picture answer it would return the PREVIOUS one, whose
+  // text then went out with the new picture. ChatGPT's picture answer has no answer element at all: no text.
+  // Every reading of the answer's text goes through here (comparison, live preview, done, timeout); getAnswerEl()
+  // directly only for diagnostics.
+  function answerEl(){
+    var imgs = answerImgs();
+    if (!imgs.length) return getAnswerEl();
+    try {
+      var h = imgs[imgs.length - 1].closest(IMG_HOLD);
+      if (!h || !ANS_SEL) return null;
+      if (h.matches(ANS_SEL)) return h;
+      var all = h.querySelectorAll(ANS_SEL);
+      return all.length ? all[all.length - 1] : null;
+    } catch(e){ return null; }
+  }
+  // The pictures as PNG data URLs, drawn from the page's own images (a `blob:` of the page: the canvas stays readable).
+  function answerImgData(){
+    var out = [];
+    answerImgs().forEach(function(i){
+      try {
+        var c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+        c.getContext('2d').drawImage(i, 0, 0);
+        out.push(c.toDataURL('image/png'));
+      } catch(e){}
+    });
+    return out;
+  }
   // Set by Rust on a re-injection after the page navigated: this message is already out.
   var KNOWN_SENT = (typeof __kt_sent !== 'undefined') && !!__kt_sent;
   // Set by kotodama_regenerate, consumed here: the global outlives this script, a later send must not inherit it.
@@ -2223,7 +2361,29 @@ const HARVEST_JS: &str = r##"
   function isStaleText(t){
     return t === initialAnswer && !(initialCount > 0 && paintedAnswerCount() > initialCount);
   }
+  // Gemini can keep a NEW answer in a `display:none` container of the provider tab for as long as it stays hidden
+  // (measured 06/12/2026 on a warm turn: a long reasoned answer, 5449 characters on the page, under
+  // `response-container-content` d=none from start to end; the painted-only reading below saw just the previous
+  // answer and the turn ended in `error` at 180 s). An answer element beyond those on the page before our send is
+  // ours, painted or not. Outermost matches of the provider's own selector only, never the generic fallbacks.
+  var initialAllCount = -1;   // set with initialCount, before it nothing counts
+  function outerAnswers(){
+    var out = [];
+    try {
+      var all = document.querySelectorAll(ANS_SEL);
+      for (var k = 0; k < all.length; k++) { var up = all[k].parentElement; if (!up || !up.closest(ANS_SEL)) out.push(all[k]); }
+    } catch(e){}
+    return out;
+  }
+  function hiddenNewAnswer(){
+    if (KEY !== 'gemini' || initialAllCount < 0 || !ANS_SEL) return null;
+    var outer = outerAnswers();
+    var el = outer.length > initialAllCount ? outer[outer.length - 1] : null;
+    return el && !isPainted(el) ? el : null;
+  }
   function getAnswerEl(){
+    var hidden = hiddenNewAnswer();
+    if (hidden) return hidden;
     if (countGuard >= 0 && Date.now() < guardUntil && paintedAnswerCount() <= countGuard) return null;
     if (STRICT_ANS) { var s = lastMatch(ANS_SEL, true); return isInputArea(s) ? null : s; }
     var el = lastMatch(ANS_SEL, true)
@@ -2432,7 +2592,7 @@ const HARVEST_JS: &str = r##"
   function sendLost(){ return ownMsgState() === 'missing' && lostSince > 0 && Date.now() - lostSince >= LOST_SEND_MS; }
   function answerTxt(){
     if (heldBeforeSend() || ownTextStillInComposer() || ownMessageMissing()) return '';
-    var el = getAnswerEl();
+    var el = answerEl();
     // innerText keeps the reasoning summary (see CHROME_SEL), so when the bubble holds one the text is read
     // by the chrome-skipping walk instead. Only then: the cheap innerText stays the hot path everywhere else.
     var withReasoning = false;
@@ -2444,7 +2604,7 @@ const HARVEST_JS: &str = r##"
     if (el && !txt.trim()) {
       try { var pf = el.querySelector('.process-flow__text-section'); if (pf) txt = (pf.textContent || '').trim(); } catch(e){}
     }
-    return sanitizeAnswer(txt);
+    return sanitizeAnswer(txt) + answerImgs().map(function(i){ return '\uE000' + String(i.src).slice(-48) + '\uE001'; }).join('');
   }
   // "Still generating?" - LANGUAGE-INDEPENDENT (no localized aria-label text). Uses the
   // per-provider BUSY_SEL (data-* attrs) + neutral streaming markers. NB: this only speeds
@@ -2912,7 +3072,9 @@ const HARVEST_JS: &str = r##"
     // on its own run id, which a delivery did not touch (the message could leave 12-30 s later while the card said
     // "failed", and a retry then posted it twice).
     if (st === 'sendfail') { try { window.__ktFillRun = '__ktCancelled'; } catch(e){} }
-    txt = txt || '';
+    txt = (txt || '').replace(IMG_MARK_RE, '');
+    // The pictures travel with a delivered answer only: a failure has nothing they could belong to.
+    var imgs = (st === 'done' || st === 'timeout') ? answerImgData() : [];
     // The text of a page-read answer IS its Markdown (tables as tables, headings, lists, bold): the walk that
     // joins text nodes (cleanAnswerText) puts every table cell on a line of its own (measured 14/10/2026 on a
     // ChatGPT price table). It wins only if it LOSES NO WORDS the plain reading has: every word of the plain text,
@@ -2940,7 +3102,7 @@ const HARVEST_JS: &str = r##"
       // record of how often checks are asked (see record_human_check in kotodama.rs).
       // se: a response stream was seen after our send -- evidence the provider received the message, used by
       // Rust to refuse a "done" for a message that never went out (see kotodama_push).
-      window.__ktPush({ b: BID, k: KEY, st: st, s: 0, n: 1, tr: !!trunc, d: txt, md: md || '', cp: !!window.__ktCaptchaAt, se: !!window.__ktStreamEver });
+      window.__ktPush({ b: BID, k: KEY, st: st, s: 0, n: 1, tr: !!trunc, d: txt, md: md || '', cp: !!window.__ktCaptchaAt, se: !!window.__ktStreamEver, img: imgs.length ? imgs : undefined });
       return;
     }
     // Fallback (no Tauri bridge in this page): chunk + space sends 200ms apart — rapid successive
@@ -2959,8 +3121,12 @@ const HARVEST_JS: &str = r##"
   // Fresh conversation: NO previous answer exists; ?q= providers (ChatGPT) may auto-send
   // and even FINISH answering before this script runs, so snapshotting would swallow the
   // whole answer. Warm turns: snapshot the previous answer so we wait for the new one.
+  // Taken here, before the first reading.
+  imgSeen = {};
+  if (IMG_SEL && !FRESH) { try { document.querySelectorAll(IMG_SEL).forEach(function(i){ imgSeen[i.src] = 1; }); } catch(e){} }
   var initialAnswer = FRESH ? '' : answerTxt();
   var initialCount = FRESH ? 0 : paintedAnswerCount();   // answer elements already on the page (see isStaleText)
+  initialAllCount = (FRESH || !ANS_SEL) ? 0 : outerAnswers().length;   // the same, painted or not (see hiddenNewAnswer)
   // Gemini, warm turn: armed AFTER the snapshot, so the snapshot is the previous message's real text (when the guard
   // expires the old protection is all that is left, never an empty snapshot that anything would differ from).
   if (KEY === 'gemini' && !FRESH && !REGEN) { countGuard = paintedAnswerCount(); guardUntil = Date.now() + 60000; }
@@ -3027,7 +3193,7 @@ const HARVEST_JS: &str = r##"
     if (composerVal() !== null && !window.__ktHoldAttach) armTries++;
     // Absolute ceiling, so a page that never produces a composer cannot wait forever.
     // A message we KNOW went out and that produced nothing in 180s is a timeout, not a failed send.
-    if (Date.now() - armT0 > 180000) { clearInterval(armIv); fdiagArm('EXIT arm-180s hint=' + loginHintPresent() + ' streamEver=' + (window.__ktStreamEver||0) + ' armTries=' + armTries); census(); setTimeout(function(){ deliver((loginHintPresent() && !window.__ktStreamEver) ? 'login' : (KNOWN_SENT || window.__ktStreamEver ? 'timeout' : 'sendfail'), ''); }, 300); return; }
+    if (Date.now() - armT0 > 180000) { clearInterval(armIv); fdiagArm('EXIT arm-180s hint=' + loginHintPresent() + ' streamEver=' + (window.__ktStreamEver||0) + ' armTries=' + armTries); census(); setTimeout(function(){ deliver((loginHintPresent() && !window.__ktStreamEver) ? 'login' : (KNOWN_SENT || window.__ktStreamEver || (IMG_SEL && ownMsgState() === 'ok') ? 'timeout' : 'sendfail'), ''); }, 300); return; }
     authCensus();
     // A visible captcha is not a missing login: the session is fine, the provider wants a human check
     // before it takes this message. Saying "sign in" sent the user to the wrong fix (captured on Z.ai).
@@ -3090,7 +3256,10 @@ const HARVEST_JS: &str = r##"
     // out: zero streams, the "Log in" button on screen, and the user told to sign in after 182
     // seconds -- correct, and three minutes too late.
     if (armTries > 60 && !window.__ktStreamEver && loginHintPresent()) { if (syncBlock('login')) { clearInterval(armIv); return; } armT0 = Date.now(); armTries = 40; return; }
-    if (armTries > 60 && !window.__ktStreamOpen && !window.__ktStreamEver && !KNOWN_SENT) { clearInterval(armIv); census(); setTimeout(function(){ deliver('sendfail',''); }, 300); }
+    // On a provider that makes pictures, our message on the page is the send itself: a picture takes well over 30 s
+    // with no stream the watcher can see (Gemini, measured 06/12/2026), so it is waited for up to the 180 s budget.
+    // Only there: elsewhere the 30 s rule stands (a text found on the page can also be the history's, see ownMsgState).
+    if (armTries > 60 && !window.__ktStreamOpen && !window.__ktStreamEver && !KNOWN_SENT && !(IMG_SEL && ownMsgState() === 'ok')) { clearInterval(armIv); census(); setTimeout(function(){ deliver('sendfail',''); }, 300); }
   }, 500);
   // One-shot DOM census when the harvest stays empty: which candidate selectors match
   // what on THIS provider's page. Only reaches the debug log (KOTODAMA_DEBUG) — it is
@@ -3307,7 +3476,7 @@ const HARVEST_JS: &str = r##"
       // has not started, and a warm follow-up must not flash the old reply.
       if (isStaleText(answerTxt())) return;
       var t0 = performance.now();
-      var el = getAnswerEl();
+      var el = answerEl();
       if (!el) return;
       var txt = sanitizeAnswer(cleanAnswerText(el));
       if (!txt || txt === liveLast) return;
@@ -3361,7 +3530,8 @@ const HARVEST_JS: &str = r##"
       // there is no answer text: an answer already read is not thrown away because a modal opened after it (the
       // other `limit` exits below are guarded the same way).
       if (!txt && limitWallPresent()) { clearInterval(iv); fdiagArm('EXIT limit-wall'); deliver('limit', ''); return; }
-      var busy = isBusy();
+      var making = stillMaking();
+      var busy = isBusy() || making;
       if (busyVerified()) sawBusy = true;    // the marker exists on this page and we have seen it
       if (txt && txt === last) { stable++; } else { stable = 0; lastChangeAt = Date.now(); }
       last = txt;
@@ -3404,7 +3574,7 @@ const HARVEST_JS: &str = r##"
       // shortcut.
       function stillPainting(){
         try {
-          var el = getAnswerEl();
+          var el = answerEl();
           if (!el) return false;
           var sel = '[class*="streaming" i],[data-is-streaming="true"]';
           if (el.matches && el.matches(sel)) return true;
@@ -3425,7 +3595,7 @@ const HARVEST_JS: &str = r##"
       // only its close (`doneByEvent`) or a 45-poll stall may end the harvest. Providers with no readable stream
       // never count here (`__ktNetOpen` stays 0), so their behaviour is unchanged.
       var netOpen = (window.__ktNetOpen || 0) > 0;
-      var stableEnough = netOpen ? stable >= 45 : ((stable >= neededStable && !busy) || stable >= 10);
+      var stableEnough = netOpen ? (stable >= 45 && !making) : ((stable >= neededStable && !busy) || (stable >= 10 && !making));
       if (doneByEvent || stableEnough) {
         clearInterval(iv);
         // How long the completion decision took, in polls (~1s each): the number to compare when
@@ -3525,7 +3695,7 @@ const HARVEST_JS: &str = r##"
         if (window.__ktMenuProbe) setTimeout(menuCensus, 3000);
         // Hand over the chrome-free text; fall back to the raw one if the walk yields nothing,
         // so a provider whose markup defeats it degrades to today's behaviour instead of silence.
-        deliver('done', sanitizeAnswer(cleanAnswerText(getAnswerEl())) || txt, elToMd(getAnswerEl()));
+        deliver('done', sanitizeAnswer(cleanAnswerText(answerEl())) || txt, elToMd(answerEl()));
         return;
       }
       // The provider refused the message for its usage limit: say so at once (the user can only wait or upgrade,
@@ -3551,7 +3721,7 @@ const HARVEST_JS: &str = r##"
       // login control visible on the page. It only chooses the MESSAGE of an outcome that is
       // already a failure, so it cannot cost a working answer.
 
-      if (Date.now() - t0 > 180000) { clearInterval(iv); fdiagArm('EXIT harvest-180s txtLen=' + (txt||'').length + ' hint=' + loginHintPresent()); deliver(txt ? 'timeout' : ((loginHintPresent() && !window.__ktStreamEver) ? 'login' : 'error'), txt ? (sanitizeAnswer(cleanAnswerText(getAnswerEl())) || txt) : txt, txt ? elToMd(getAnswerEl()) : ''); return; }
+      if (Date.now() - t0 > 180000) { clearInterval(iv); fdiagArm('EXIT harvest-180s txtLen=' + (txt||'').length + ' hint=' + loginHintPresent()); deliver(txt ? 'timeout' : ((loginHintPresent() && !window.__ktStreamEver) ? 'login' : 'error'), txt ? (sanitizeAnswer(cleanAnswerText(answerEl())) || txt) : txt, txt ? elToMd(answerEl()) : ''); return; }
       if (!sentCensus && polls === 15 && !txt) { sentCensus = true; census(); }
       if (polls % 3 === 0) { window.__ktPush({ b: BID, k: KEY, st: 'progress', len: txt.length }); }
     }
@@ -3755,7 +3925,7 @@ fn build_inject_js_with(broadcast_id: &str, key: &str, text: &str, fresh: bool, 
         + &temp_part
         + &(if files { attach_js(broadcast_id) } else { String::new() })
         + &browser::fill_js(text, true)?
-        + HARVEST_JS
+        + &harvest_js(key)
         + probe)
 }
 
@@ -3813,7 +3983,7 @@ fn build_resume_js(
             + RESPONSE_ADOPT_JS
             + net_probe_js()
             + STREAM_WATCH_JS
-            + HARVEST_JS);
+            + &harvest_js(key));
     }
     // This resume can follow Grok's OWN private-chat toggle (a real `<a href>`: its click fires the same
     // navigation events as a page load, even for an in-page route change). `window.__ktTempDone` survives
@@ -3841,7 +4011,7 @@ fn build_resume_js(
         + &temp_part
         + &attach_js(broadcast_id)
         + &fill
-        + HARVEST_JS)
+        + &harvest_js(key))
 }
 
 /// Marks (bid, key) answered: removes it from the broadcast, emits `app://kotodama-answer`
@@ -4080,6 +4250,7 @@ pub fn kotodama_push(
     md: Option<String>,
     cp: Option<bool>,
     se: Option<bool>,
+    img: Option<Vec<String>>,
 ) {
     // A "done" needs evidence that the message reached the provider: our send was marked (the fill pressed
     // Enter), or a response stream opened (providers that send from the URL never press Enter). Without
@@ -4094,6 +4265,8 @@ pub fn kotodama_push(
     // The answer read from the network wins when it is complete: the provider's own Markdown, exact, with
     // reasoning and sources kept apart. The DOM reading stays the fallback for everything else.
     let mut from_net = false;
+    // What the card gets next to the text (app://kotodama-extras): sources and reasoning from the network, pictures.
+    let mut extras = serde_json::Map::new();
     // "login" and "captcha" are in the list because they are guesses made from the page: a provider whose own response
     // stream delivered a complete answer did take the message (Gemini, 14/10/2026: the card closed with "login" after
     // 180 s although the network held the whole text). The network answer wins; with none, the verdict stands.
@@ -4142,11 +4315,11 @@ pub fn kotodama_push(
             st = "done".to_string();
             d = Some(a.text.clone());
             md = Some(a.text.clone());
-            if !a.sources.is_empty() || !a.reasoning.is_empty() {
-                let _ = window.emit(
-                    "app://kotodama-extras",
-                    serde_json::json!({ "broadcastId": b, "key": k, "sources": a.sources, "reasoning": a.reasoning }),
-                );
+            if !a.sources.is_empty() {
+                extras.insert("sources".into(), serde_json::json!(a.sources));
+            }
+            if !a.reasoning.is_empty() {
+                extras.insert("reasoning".into(), serde_json::json!(a.reasoning));
             }
         }
     }
@@ -4155,6 +4328,17 @@ pub fn kotodama_push(
         st = "sendfail".to_string();
         d = Some(String::new());
         md = Some(String::new());
+    }
+    if s == Some(0) && matches!(st.as_str(), "done" | "timeout") {
+        let files = save_answer_images(&window, &b, &k, img.as_deref().unwrap_or_default());
+        if !files.is_empty() {
+            extras.insert("images".into(), serde_json::json!(files));
+        }
+    }
+    if !extras.is_empty() {
+        extras.insert("broadcastId".into(), b.clone().into());
+        extras.insert("key".into(), k.clone().into());
+        let _ = window.emit("app://kotodama-extras", serde_json::Value::Object(extras));
     }
     // One line per delivered answer: was a human check involved. Only the final delivery (s = 0) counts,
     // never diagnostics or previews.
@@ -4879,11 +5063,8 @@ async fn broadcast_keys(
     // gets the incognito trigger only if the global switch is on AND its per-provider entry is
     // not explicitly false. Snapshot the map so we can gate each key below.
     let temp_state = window.state::<crate::AppState>();
-    let (temp_global, temp_map) = {
-        let g = temp_state.settings.lock().unwrap();
-        (g.kt_temp_chats, g.kt_temp_providers.clone())
-    };
-    let temp_for = |k: &str| temp_global && temp_map.get(k).copied().unwrap_or(true);
+    let temp_settings = temp_state.settings.lock().unwrap().clone();
+    let temp_for = |k: &str| temp_settings.temp_chat_for(k);
     // Register/merge the broadcast BEFORE any answer can arrive.
     {
         let mut b = broadcasts().lock().unwrap();
@@ -5740,6 +5921,49 @@ mod attach_tests {
         let src = include_str!("kotodama.rs");
         let hp = src.find("fn handle_push(").unwrap();
         assert!(src[hp..hp + 700].contains("take_attach_failure(&bid, &key, &st, &mut data)"));
+    }
+
+    #[test]
+    fn an_open_answer_stream_is_counted_once() {
+        // one increment and one decrement, both on the same `counted` stream; a stream open between answers
+        // (Claude's timeline) is left to Rust, which sets the counter from what the stream says
+        let js = super::STREAM_WATCH_JS;
+        assert_eq!(js.matches("window.__ktNetOpen = (window.__ktNetOpen || 0) + 1").count(), 1);
+        assert_eq!(js.matches("window.__ktNetOpen = Math.max(0, (window.__ktNetOpen || 1) - 1)").count(), 1);
+        assert!(js.contains("var counted = fwd && !(NET_LONG && NET_LONG.test(reqUrl));"));
+        assert!(js.contains("if (counted) { try { window.__ktNetOpen = (window.__ktNetOpen || 0) + 1;"));
+        assert!(js.contains("if (counted) { try { window.__ktNetOpen = Math.max(0,"));
+    }
+
+    #[test]
+    fn a_hidden_new_gemini_answer_is_read() {
+        // an answer element beyond the ones before our send is ours even unpainted, on Gemini only, and it is
+        // looked for before the warm-turn guard (which counts painted answers and would never see it)
+        let js = super::HARVEST_JS;
+        assert!(js.contains("if (KEY !== 'gemini' || initialAllCount < 0 || !ANS_SEL) return null;"));
+        assert!(js.contains("var hidden = hiddenNewAnswer();\n    if (hidden) return hidden;\n    if (countGuard >= 0"));
+        assert!(js.contains("initialAllCount = (FRESH || !ANS_SEL) ? 0 : outerAnswers().length;"));
+    }
+
+    #[test]
+    fn media_names_and_picture_harvest() {
+        assert!(super::media_file_ok("b1-x-gemini-img1.png"));
+        assert!(super::media_file_ok("b1-x-openai-r1.ogg"));
+        assert!(!super::media_file_ok("../settings.json"));
+        assert!(!super::media_file_ok("a.exe"));
+        assert_eq!(super::name_part("b1/x..y"), "b1xy");
+        assert!(super::harvest_js("gemini").starts_with(r#"var __kt_img = {"holder":"message-content","img":"single-image.generated-image img","working":""};"#));
+        assert!(super::harvest_js("deepseek").starts_with("var __kt_img = null;"));
+        // a warm turn never takes the previous answer's picture, and the long wait is for picture providers only
+        let js = super::HARVEST_JS;
+        assert!(js.contains("!imgSeen[i.src]"));
+        // the text of a picture answer comes from the element holding the picture, in both readings
+        assert!(js.contains("var el = answerEl();"));
+        assert!(js.contains("cleanAnswerText(answerEl())"));
+        assert!(!js.contains("cleanAnswerText(getAnswerEl())") && !js.contains("elToMd(getAnswerEl())"));
+        // a picture still being made holds the reading, even past the "stable for 10 polls" escape
+        assert!(js.contains("(stable >= 10 && !making)"));
+        assert!(js.contains("!(IMG_SEL && ownMsgState() === 'ok')"));
     }
 
     #[test]

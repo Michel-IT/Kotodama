@@ -154,6 +154,17 @@ pub struct Settings {
     /// `terms_providers` always lists the single providers, never "all".
     #[serde(default)]
     pub terms_bulk: bool,
+    /// The `--mcp` server may read the conversation history (Integrations tab). Off by default: an agent reads
+    /// nothing of the user's past chats until the user says so.
+    #[serde(default)]
+    pub mcp_history: bool,
+    /// Agents may ask the app to send a prompt to the providers (Integrations tab, "Channel for agents"). Off by
+    /// default; even when on, every single send waits for the user's click in the confirmation window.
+    #[serde(default)]
+    pub agent_channel: bool,
+    /// Providers the user unticked for the agent channel (the others follow the Terms). Claude.ai is never in it.
+    #[serde(default)]
+    pub agent_providers_off: Vec<String>,
 }
 
 /// Longest custom User-Agent accepted (real ones are well under 300 characters).
@@ -212,6 +223,13 @@ fn default_true() -> bool {
     true
 }
 
+impl Settings {
+    /// This provider's sends go to its temporary chat: the global switch is on and its own entry is not off.
+    pub fn temp_chat_for(&self, key: &str) -> bool {
+        self.kt_temp_chats && self.kt_temp_providers.get(key).copied().unwrap_or(true)
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -256,6 +274,9 @@ impl Default for Settings {
             terms_updated_at: String::new(),
             terms_seen: String::new(),
             terms_bulk: false,
+            mcp_history: false,
+            agent_channel: false,
+            agent_providers_off: Vec::new(),
         }
     }
 }
@@ -282,7 +303,7 @@ pub fn exists(app: &AppHandle) -> bool {
 }
 
 /// Same config directory `app_config_dir()` resolves to, computed WITHOUT an AppHandle.
-fn config_dir_early() -> Option<PathBuf> {
+pub(crate) fn config_dir_early() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join(IDENTIFIER))
@@ -306,7 +327,7 @@ fn config_dir_early() -> Option<PathBuf> {
 }
 
 /// Bundle identifier, i.e. the config folder name (see `tauri.conf.json`).
-const IDENTIFIER: &str = "com.kotodama.app";
+const IDENTIFIER: &str = env!("APP_IDENTIFIER");
 
 /// Load the settings BEFORE Tauri exists, for the in-memory state that is created ahead of
 /// `setup()`.

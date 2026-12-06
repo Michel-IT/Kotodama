@@ -1166,6 +1166,45 @@
     .set-tab.active { color:var(--text); border-bottom-color:var(--accent); }
     .set-panel { display:none; border-bottom:none !important; }
     .set-panel.active { display:block; }
+    /* Integrations tab: one row per agent client, shared columns (program | status | action) */
+    .mcp-tbl { display:grid; grid-template-columns:minmax(0,1fr) minmax(140px,max-content) minmax(120px,max-content); gap:6px 10px; align-items:center; margin-top:10px; }
+    .mcp-th { font-size:11px; text-transform:uppercase; letter-spacing:.6px; color:var(--text-faint); font-weight:700; }
+    .mcp-th.c, .mcp-tbl .c, .ar-tbl .c { text-align:center; }
+    .mcp-tbl .nm { font-size:13px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .mcp-pill { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:24px; padding:0 10px;
+      border-radius:999px; font-size:11.5px; font-weight:650; border:1px solid var(--border); color:var(--text-dim); white-space:nowrap; }
+    .mcp-pill::before { content:""; width:7px; height:7px; border-radius:50%; background:currentColor; }
+    .mcp-pill.ok { color:var(--accent); border-color:var(--accent); }
+    .mcp-pill.warn { color:var(--accent-2); border-color:var(--accent-2); border-style:dashed; }
+    .mcp-tbl .btn, .agent-log .btn { padding:5px 10px; font-size:12px; white-space:nowrap; }
+    .mcp-tbl .btn { width:100%; }
+    .mcp-tbl .btn[disabled] { opacity:.5; cursor:not-allowed; }
+    .mcp-exe { margin-top:8px; font-size:11px; color:var(--text-faint); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    /* Channel for agents: providers grid + send log, shown only while the switch is on */
+    .agent-sub { display:none; flex-direction:column; gap:8px; margin-top:4px; }
+    .agent-sub.on { display:flex; }
+    .agent-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:6px; }
+    .agent-prov { display:flex; align-items:center; gap:8px; min-width:0; cursor:pointer; }
+    .agent-prov .ic { width:16px; height:16px; flex:none; display:inline-flex; }
+    .agent-prov .ic svg, .agent-prov .ic img { width:16px; height:16px; }
+    .agent-prov .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .agent-prov.off { opacity:.45; cursor:not-allowed; }
+    .agent-cell { padding:6px 8px; border:1px solid var(--border-soft); border-radius:8px; font-size:12.5px; }
+    .agent-log { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    /* Confirmation window of an agent request */
+    #agentReqOverlay { z-index:1650; }
+    #agentReqOverlay .modal { max-width:560px; }
+    .ar-timer { font-size:12px; color:var(--text-faint); font-variant-numeric:tabular-nums; }
+    .ar-kind { font-size:12.5px; color:var(--text-dim); margin-bottom:10px; }
+    .ar-lbl { display:block; margin:6px 0; }
+    .ar-prompt { min-height:110px; max-height:40vh; resize:vertical; }
+    .ar-recipe { font-size:12px; color:var(--text-faint); margin:6px 0 4px; }
+    .ar-tbl { display:grid; grid-template-columns:minmax(0,1fr) minmax(110px,max-content) minmax(80px,max-content); gap:6px 12px; align-items:center; }
+    .ar-tbl .c { font-size:12px; font-variant-numeric:tabular-nums; }
+    .ar-tbl .warn { color:var(--accent-2); }
+    .ar-prov { font-size:13px; }
+    .ar-note { font-size:11.5px; color:var(--text-faint); margin-top:12px; line-height:1.45; }
+    .ar-err { font-size:12px; color:var(--accent-2); margin-top:8px; min-height:1em; }
     /* per-recipe shortcut rows -- header + rows share the SAME flex layout (name flex:1, then
        fixed-width columns in the same order) so the columns line up exactly, row after row. */
     .rh-header { display:flex; align-items:center; gap:6px; }
@@ -1686,6 +1725,7 @@
         <button class="set-tab active" data-tab="system" data-i18n="setTabSystem">Sistema</button>
         <button class="set-tab" data-tab="providers" data-i18n="setTabProviders">Provider</button>
         <button class="set-tab" data-tab="shortcuts" data-i18n="recipes">Ricette</button>
+        <button class="set-tab" data-tab="integrations" data-i18n="setTabIntegrations">Integrazioni</button>
         <button class="set-tab" data-tab="about" data-i18n="setTabAbout">Info</button>
       </div>
       <div class="modal-body">
@@ -1859,6 +1899,49 @@
             <div class="sub" data-i18n="setUaHint">L'User-Agent è la frase con cui il programma si presenta ai siti web. Lascia questo campo vuoto per usare quello predefinito, che corrisponde al motore con cui Kotodama apre le pagine. Alcuni siti mostrano o bloccano certe funzioni a seconda di questa frase. Se cambi il valore, lo fai consapevolmente e sotto la tua responsabilità (vedi i Termini, sezione 6): un valore che non corrisponde al programma reale può violare le condizioni di un servizio o impedire l'accesso. Per sapere qual è il tuo User-Agent attuale puoi aprire un qualsiasi sito che lo mostra (cerca «qual è il mio user agent»). Per tornare al valore predefinito, svuota il campo. La modifica ha effetto dopo il riavvio di Kotodama. Formato: NomeProgramma/versione (sistema) Motore/versione</div>
           </div>
         </div>
+        <div class="set-section set-panel" data-panel="integrations">
+          <div class="setting">
+            <div class="row">
+              <div>
+                <label data-i18n="mcpTitle">Integrazione con agenti (MCP)</label>
+                <div class="sub" data-i18n="mcpHint">Claude Code e Codex possono usare Kotodama come strumento: leggono le ricette e, se lo permetti, la cronologia.</div>
+              </div>
+            </div>
+            <div class="mcp-tbl" id="mcpTbl">
+              <div class="mcp-th" data-i18n="mcpColProgram">Programma</div>
+              <div class="mcp-th c" data-i18n="mcpColState">Stato</div>
+              <div class="mcp-th c" data-i18n="mcpColAction">Azione</div>
+            </div>
+            <div class="mcp-exe" id="mcpExe"></div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div>
+                <label data-i18n="mcpHistory">Cronologia per l'agente</label>
+                <div class="sub" data-i18n="mcpHistoryHint">L'agente può leggere le tue conversazioni salvate.</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="setMcpHistory"><span class="slider"></span></label>
+            </div>
+          </div>
+          <div class="setting">
+            <div class="row">
+              <div>
+                <label data-i18n="agentTitle">Canale per agenti</label>
+                <div class="sub" data-i18n="agentHint">L'agente può chiedere a Kotodama di inviare un prompt ai tuoi provider. Ogni invio aspetta la tua conferma.</div>
+              </div>
+              <label class="switch"><input type="checkbox" id="setAgentChannel"><span class="slider"></span></label>
+            </div>
+            <div class="agent-sub" id="agentSub">
+              <div class="mcp-th" data-i18n="agentProviders">Provider per gli agenti</div>
+              <div class="agent-grid" id="agentGrid"></div>
+              <div class="sub" id="agentNote"></div>
+              <div class="agent-log">
+                <span class="sub" id="agentLogHint"></span>
+                <button class="btn" type="button" id="agentLogOpen" data-i18n="agentLogOpen">Apri il registro</button>
+              </div>
+            </div>
+          </div>
+        </div>
         <div class="set-section set-panel" data-panel="about">
           <div class="about-box">
             <img class="about-logo" src="kuramalab.png" alt="KuramaLab">
@@ -1936,6 +2019,29 @@
       <div class="modal-foot">
         <button class="btn" id="recipeCancel" data-i18n="cancel">Annulla</button>
         <button class="btn primary" id="recipeSave" data-i18n="save">Salva</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Agent request: nothing is sent to a provider until the user clicks Send here -->
+  <div class="modal-overlay" id="agentReqOverlay">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="arTitle">
+      <div class="modal-head">
+        <h2 id="arTitle"></h2>
+        <span class="ar-timer" id="arTimer"></span>
+      </div>
+      <div class="modal-body pad">
+        <div class="ar-kind" id="arKind"></div>
+        <label class="mcp-th ar-lbl" for="arPrompt" data-i18n="agentReqPrompt">Prompt (puoi modificarlo)</label>
+        <textarea class="field ar-prompt" id="arPrompt"></textarea>
+        <div class="ar-recipe" id="arRecipe"></div>
+        <div class="ar-tbl" id="arTbl"></div>
+        <div class="ar-note" data-i18n="agentReqNote">Le risposte tornano all'agente, che le passa al suo fornitore.</div>
+        <div class="ar-err" id="arErr"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" id="arDecline" type="button" data-i18n="agentReqDecline">Rifiuta</button>
+        <button class="btn primary" id="arSend" type="button" data-i18n="agentReqSend">Invia</button>
       </div>
     </div>
   </div>
@@ -2150,7 +2256,28 @@
       ktCtxUser:'User:', ktCtxYou:'You answered:', ktCtxNew:'New message:',
       ktRetry:'Retry', ktRetryAll:'Send again to the ones that did not answer',
       setTabGeneral:'General', setTabShortcuts:'Shortcuts', setTabAppearance:'Appearance',
-      setTabSystem:'System', setTabAbout:'About',
+      setTabSystem:'System', setTabAbout:'About', setTabIntegrations:'Integrations',
+      mcpTitle:'Agent integration (MCP)', mcpHint:'Claude Code and Codex can use Kotodama as a tool: they read the recipes and, if you allow it, the history.',
+      mcpColProgram:'Program', mcpColState:'Status', mcpColAction:'Action',
+      mcpChecking:'Checking...', mcpMissing:'Not found', mcpAbsent:'Not registered', mcpOk:'Registered', mcpOther:'Different path', mcpError:'Error',
+      mcpInstall:'How to install', mcpRegister:'Register', mcpRemove:'Remove', mcpUpdate:'Update', mcpRetry:'Retry',
+      mcpRegistered:'Registered. Restart {client} to use it.', mcpRemoved:'Registration removed from {client}.',
+      mcpDev:'Development build: install the app to register it.', mcpExe:'Command: {exe}',
+      mcpErrTimeout:'{client} did not answer in time.', mcpErrMissing:'{client} is not installed.', mcpErrNoExe:'Kotodama cannot find its own program file.', mcpErrCli:'{client} refused the operation.', mcpErrStatus:'Could not read the status.',
+      mcpHistory:'History for the agent', mcpHistoryHint:'The agent can read your saved conversations.',
+      agentTitle:'Channel for agents', agentHint:'An agent can ask Kotodama to send a prompt to your providers. Every send waits for your confirmation.',
+      agentProviders:'Providers for agents', agentClaudeOff:'Not available to agents', agentNotInTerms:'Turn on automatic sending for it in the Terms first',
+      agentLogHint:'Every send from an agent stays recorded on this computer for {days} days.', agentLogOpen:'Open the log',
+      agentNoticeTitle:'Turn on the channel for agents?', agentNoticeOk:'Turn on',
+      agentNoticeText:'Agents such as Claude Code and Codex will be able to ask Kotodama to send a prompt to the providers you tick, through your own accounts.<br><br>Every send opens a window here: nothing leaves until you click Send, and you can edit the prompt or remove providers. Limits: one send per provider every {gap} seconds, {perHour} per hour.<br><br>The answers go into the agent\'s context and from there to the agent\'s own provider. If you do not want them used to train other models, turn off data sharing for training in the agent.<br><br>Every send stays recorded on this computer for {days} days. Restart the agent to see the new tools.',
+      agentReqTitle:'Request from {client}', agentReqAsk:'Wants to send this prompt to the providers below.', agentReqResearch:'Wants to research this question with the providers below and get the links they cite.', agentReqImage:'Wants a picture made from this description by the providers below.',
+      agentReqRecipe:'Recipe: {r}', agentReqPrompt:'Prompt (you can edit it)',
+      agentColProvider:'Provider', agentColNext:'Next send', agentColHour:'Last hour',
+      agentReady:'Ready', agentWait:'In {s} s', agentSame:'Same prompt, wait {same} min', agentHourFull:'Hourly limit reached',
+      agentReqNote:'The answers go back to the agent, which passes them to its own provider.',
+      agentReqSend:'Send', agentReqDecline:'Decline', agentReqExpires:'{s} s',
+      agentReqExpired:'The agent\'s request expired: nothing was sent.', agentReqBusy:'Answers are still arriving in the chat: wait for them, then send.',
+      agentNone:'Choose at least one provider.', agentErrRate:'Limit reached for {p}.', agentReqSent:'Sent. The answers go back to {client} when they arrive.',
       setRecipeHotkeys:'Shortcuts',
       setRecipeHotkeysHint:'Click a field and press the combo; ✕ removes it.',
       rhNotifyTitle:'Notifications for this shortcut', rhColNotify:'Notify', rhColHotkey:'Key combo',
@@ -2355,6 +2482,7 @@
       if(ktRecipesEl) ktRecipesEl.querySelectorAll('.recipe[data-key]').forEach(li=>{ const k=li.dataset.key; if(t.recipeNames[k]){ li.querySelector('.rname').textContent=t.recipeNames[k]; li.title=t.recipeNames[k]; } });
       renderKtSessions();   // recipe tags follow the language (every applyLang call runs after the sessions state exists)
       if(typeof ktSideApply==='function') ktSideApply();   // re-translate the collapse toggle's tooltip
+      if(typeof ktRefreshConvTabs==='function') try { ktRefreshConvTabs(); } catch(e){}   // Answers / Links / Pictures tabs
       renderProviderRow(true);   // row labels (Chat / Altri / tooltips) follow the language
       renderConsentState();      // Settings > About: the consent line follows the language too
       if(typeof tcRelang==='function') tcRelang().catch(()=>{});   // the welcome page / the Terms, if open, are drawn again
@@ -3090,8 +3218,8 @@
             setTimeout(()=>{ del.classList.remove('confirm'); del.textContent='✕'; }, 2500);
             return;
           }
-          const files=(s.turns||[]).flatMap(tr=>Object.values(tr.answers||{}).flatMap(a=>[...(a.prev||[]), a].flatMap(v=>(v.audio||[]).map(x=>x.file))));
-          if(files.length && TAURI) invoke('kotodama_audio_delete',{ files }).catch(()=>{});
+          const files=(s.turns||[]).flatMap(tr=>Object.values(tr.answers||{}).flatMap(a=>[...(a.prev||[]), a].flatMap(ktMediaFiles)));
+          if(files.length && TAURI) invoke('kotodama_media_delete',{ files }).catch(()=>{});
           ktAllSessions=ktAllSessions.filter(x=>x.id!==s.id);
           if(ktSession&&ktSession.id===s.id) ktNewConversation();
           ktPersist(); renderKtSessions();
@@ -3108,8 +3236,8 @@
       const msg=n===1 ? TR.ktClearAllMsgOne : TR.ktClearAllMsg.replace('{n}', '<b>'+n+'</b>');
       askConfirm(msg, ()=>{
         const files=ktAllSessions.flatMap(s=>(s.turns||[]).flatMap(tr=>Object.values(tr.answers||{})
-          .flatMap(a=>[...(a.prev||[]), a].flatMap(v=>(v.audio||[]).map(x=>x.file)))));
-        if(files.length && TAURI) invoke('kotodama_audio_delete',{ files }).catch(()=>{});
+          .flatMap(a=>[...(a.prev||[]), a].flatMap(ktMediaFiles))));
+        if(files.length && TAURI) invoke('kotodama_media_delete',{ files }).catch(()=>{});
         ktAllSessions=[];
         ktNewConversation(); ktPersist(); renderKtSessions();
       }, { title:TR.ktClearAllQ, ok:TR.ktClearAllOk, safe:true });
@@ -3311,9 +3439,15 @@
       const host=ktThread.parentElement; if(host) host.style.setProperty('--kt-col', px+'px');
     }
     function ktResetColumn(){ ktMaxCols=1; ktUpdateColumn(1); }
-    function ktRenderCardBody(body, text, md){
+    function ktRenderCardBody(body, text, md, images){
       if(md && md.trim()){ body.classList.add('kt-md'); body.innerHTML=mdToHtml(md); }
       else { body.classList.remove('kt-md'); body.textContent=text; }
+      // Pictures the provider generated, under the text (or alone: an answer can be only a picture).
+      if((images||[]).length){
+        const list=document.createElement('div'); list.className='kt-images kt-card-images';
+        images.forEach(x=>list.appendChild(ktImgTile({ file:x.file })));
+        body.appendChild(list);
+      }
     }
     // Rebuilds one SAVED turn in the thread (final cards, no spinners). Failed cards get
     // the ⟳ retry too: they are registered under a synthetic bid so ktRetryKey can reuse them.
@@ -3345,10 +3479,10 @@
         if(a.firstMs!=null) ktShowTiming(card.querySelector('.kt-status'), { firstMs:a.firstMs, totalMs:a.totalMs });
         const body=card.querySelector('.kt-card-body');
         const text=((a.text)||'').trim();
-        if(text){
-          ktRenderCardBody(body, text, a.md);
+        if(text || (a.images||[]).length){
+          ktRenderCardBody(body, text, a.md, a.images);
           const foot=card.querySelector('.kt-card-foot'); foot.hidden=false;
-          foot.appendChild(ktActs(ktCopyBtn(()=>text)));
+          if(text) foot.appendChild(ktActs(ktCopyBtn(()=>text)));   // a picture-only answer has no text to copy
         } else {
           body.classList.add('empty'); body.textContent=(ktReasonMsg(a.reason, key) || ktStatusLabel(st));
           // Same as ktOnAnswer: offer to open the provider tab when there's no text to show
@@ -3736,7 +3870,7 @@
       const stEl=ref.card.querySelector('.kt-status');
       if(stEl && !stEl.querySelector('.dl-spin')){ const sp=document.createElement('span'); sp.className='dl-spin'; stEl.prepend(sp); ref.spin=sp; }
       ref.st.textContent=ktStatusLabel('pending');
-      { const a=turn.answers[key]||{}; const old=[...(a.prev||[]), a].flatMap(v=>(v.audio||[]).map(x=>x.file)); if(old.length) invoke('kotodama_audio_delete',{ files:old }).catch(()=>{}); }
+      { const a=turn.answers[key]||{}; const old=[...(a.prev||[]), a].flatMap(ktMediaFiles); if(old.length) invoke('kotodama_media_delete',{ files:old }).catch(()=>{}); }
       turn.answers[key]={status:'pending', text:''};
       if(ktSession) ktSession.updated=Date.now();
       ktPersist();
@@ -4166,9 +4300,10 @@
     function closeKotodama(){ if(KT_ONLY) return; body.classList.remove('kotodama-open'); }
     function ktNewConversation(){
       if(ktInstrDrafts) ktInstrDrafts={};
-      ktStarted={}; ktResetColumn(); ktThread.innerHTML=''; ktCards={}; ktRailSchedule(); ktConvTab='answers'; ktRefreshConvTabs();
+      ktStarted={}; ktResetColumn(); ktThread.innerHTML=''; ktCards={}; ktRailSchedule(); ktConvTab='answers';
       ktSession={ id:'s'+Date.now()+'-'+Math.random().toString(36).slice(2,7),
                   title:'', created:Date.now(), updated:Date.now(), turns:[] };
+      ktRefreshConvTabs();   // after the new session is in place: counted before, it kept the previous one's tabs
       renderKtSessions();   // persisted only at the first send
     }
     // The send was refused because the file never showed up in the provider's composer: the page only reports a
@@ -4356,6 +4491,8 @@
     const ktConv={};        // key -> {bid, tts, regen}: the answer each provider page still ends with
     const ktReadState={};   // key -> {bid, state:'loading'|'playing', openAt, timer}: a read aloud in progress
     function ktFmtClock(ms){ const t=Math.max(0, Math.round((ms||0)/1000)); return Math.floor(t/60)+':'+String(t%60).padStart(2,'0'); }
+    // Every file an answer version owns in the media folder (audio, generated pictures): deleted with it.
+    function ktMediaFiles(v){ return [...(v.audio||[]), ...(v.images||[])].map(x=>x.file); }
     function ktTurnAudios(turn){
       const out=[];
       for(const [key, a] of Object.entries(turn.answers||{})) for(const v of [...(a.prev||[]), a]) for(const x of (v.audio||[])) out.push({ key, file:x.file, ms:x.ms, at:x.at });
@@ -4457,17 +4594,29 @@
     // One player for every saved audio in the window: starting one stops the other.
     const ktAudioEl=new Audio();
     let ktAudioFile='', ktAudioUrl='';
+    // A file of the media folder (kotodama_media_load) as a Blob of the right type.
+    async function ktMediaBlob(file){
+      const b64=await invoke('kotodama_media_load',{ file });
+      const bin=atob(b64), u8=new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+      const ext=(file.split('.').pop()||'').toLowerCase();
+      const mime={ ogg:'audio/ogg', aac:'audio/aac', mp3:'audio/mpeg', m4a:'audio/mp4', wav:'audio/wav', webm:'audio/webm',
+        png:'image/png', jpg:'image/jpeg', webp:'image/webp' }[ext] || 'application/octet-stream';
+      return new Blob([u8], { type:mime });
+    }
+    // Copies a saved file to Downloads/Kotodama (shown in the file manager) and says where.
+    async function ktMediaExport(file, savedLabel){
+      const path=await invoke('kotodama_media_export',{ file });
+      toast((savedLabel||'')+' '+path);
+      return path;
+    }
     async function ktAudioToggle(file){
       if(ktAudioFile===file && ktAudioUrl){ if(ktAudioEl.paused) ktAudioEl.play().catch(()=>{}); else ktAudioEl.pause(); return; }
       try{
-        const b64=await invoke('kotodama_audio_load',{ file });
-        const bin=atob(b64), u8=new Uint8Array(bin.length);
-        for(let i=0;i<bin.length;i++) u8[i]=bin.charCodeAt(i);
+        const blob=await ktMediaBlob(file);
         ktAudioEl.pause();
         if(ktAudioUrl) URL.revokeObjectURL(ktAudioUrl);
-        const ext=(file.split('.').pop()||'ogg').toLowerCase();
-        const mime={ ogg:'audio/ogg', aac:'audio/aac', mp3:'audio/mpeg', m4a:'audio/mp4', wav:'audio/wav', webm:'audio/webm' }[ext] || 'audio/ogg';
-        ktAudioUrl=URL.createObjectURL(new Blob([u8], { type:mime })); ktAudioFile=file;
+        ktAudioUrl=URL.createObjectURL(blob); ktAudioFile=file;
         ktAudioEl.src=ktAudioUrl;
         await ktAudioEl.play();
       }catch(e){ toast(TR.ktAudioUnavailable||''); }
@@ -4478,8 +4627,7 @@
       b.title=TR.ktAudioSave||''; b.setAttribute('aria-label', TR.ktAudioSave||'');
       b.addEventListener('click', async()=>{
         try{
-          const path=await invoke('kotodama_audio_export',{ file });
-          toast((TR.ktAudioSaved||'')+' '+path);
+          await ktMediaExport(file, TR.ktAudioSaved);
           b.innerHTML=KT_ICON_CHECK; b.classList.add('copied');
           clearTimeout(b._ktReset); b._ktReset=setTimeout(()=>{ b.innerHTML=KT_ICON_SAVE; b.classList.remove('copied'); }, 1800);
         }
@@ -4577,7 +4725,7 @@
       const v = card._ktView==null ? a : prev[idx];
       card._ktViewText = card._ktView==null ? null : (v.text||'');
       const body=card.querySelector('.kt-card-body');
-      if(body) ktRenderCardBody(body, (v.text||'').trim(), v.md);
+      if(body) ktRenderCardBody(body, (v.text||'').trim(), v.md, v.images);
       ktShowTiming(card.querySelector('.kt-status'), v.firstMs!=null ? { firstMs:v.firstMs, totalMs:v.totalMs } : null);
       ktEnsureAnswerAudio(turn); ktSyncPlayBtns();
     }
@@ -4639,6 +4787,7 @@
       scan(turn.text, '');
       for(const [key, a] of Object.entries(turn.answers||{})){
         for(const src of (a.sources||[])){ addLink(src.url, src.title, key); if(src.image) add(images, src.image, src.title, key); }
+        for(const x of (a.images||[])) images.set('file:'+x.file, { file:x.file, title:'', by:new Set([key]) });
         scan(a.md || a.text, key);
       }
       return { links:[...links.values()], images:[...images.values()] };
@@ -4699,12 +4848,23 @@
       return row;
     }
     function ktImgTile(im){
-      const tile=document.createElement('button'); tile.type='button'; tile.className='kt-img'; tile.title=im.title || im.url;
-      const img=document.createElement('img'); img.loading='lazy'; img.referrerPolicy='no-referrer'; img.alt=im.title||''; img.src=im.url;
+      const tile=document.createElement('button'); tile.type='button'; tile.className='kt-img'; tile.title=im.title || im.url || TR.ktImageSave || '';
+      const img=document.createElement('img'); img.loading='lazy'; img.alt=im.title||'';
       // An image the page cannot show (expired, behind a login) is removed rather than left as a broken box.
       img.addEventListener('error', ()=>{ tile.remove(); });
       tile.appendChild(img);
-      tile.addEventListener('click', ()=>ktOpenExternal(im.url));
+      if(im.file){
+        // A picture the provider generated, saved by the app: shown from the media folder, a click keeps a copy.
+        ktMediaBlob(im.file).then(b=>{
+          const url=URL.createObjectURL(b);
+          img.addEventListener('load', ()=>URL.revokeObjectURL(url), { once:true });   // the decoded picture stays on screen
+          img.src=url;
+        }).catch(()=>tile.remove());
+        tile.addEventListener('click', ()=>{ ktMediaExport(im.file, TR.ktImageSaved).catch(()=>toast(TR.ktImageMissing||'')); });
+      } else {
+        img.referrerPolicy='no-referrer'; img.src=im.url;
+        tile.addEventListener('click', ()=>ktOpenExternal(im.url));
+      }
       return tile;
     }
     function ktAudioRow(a){
@@ -4731,16 +4891,18 @@
       const total=k=>groups.reduce((n, g)=>n+g[k].length, 0);
       const n={ links:total('links'), images:total('images'), audio:total('audios') };
       if(!ktConvTabsEl.childElementCount){
-        const mk=(id, label)=>{
+        for(const id of ['answers', 'links', 'images', 'audio']){
           const b=document.createElement('button'); b.type='button'; b.className='kt-tab'; b.dataset.tab=id; b.setAttribute('role','tab');
           b.innerHTML='<span class="kt-tab-l"></span><span class="kt-tab-n"></span>';
-          b.querySelector('.kt-tab-l').textContent=label; ktConvTabsEl.appendChild(b);
-        };
-        mk('answers', TR.ktTabAnswers||''); mk('links', TR.ktTabLinks||''); mk('images', TR.ktTabImages||''); mk('audio', TR.ktTabAudio||'');
+          ktConvTabsEl.appendChild(b);
+        }
         ktConvTabsEl.addEventListener('click', e=>{ const b=e.target.closest('.kt-tab'); if(b) ktShowConvTab(b.dataset.tab); });
       }
+      // the labels on every refresh: the buttons outlive a change of the interface language
+      const labels={ answers:TR.ktTabAnswers, links:TR.ktTabLinks, images:TR.ktTabImages, audio:TR.ktTabAudio };
       for(const b of ktConvTabsEl.children){
         const id=b.dataset.tab;
+        b.querySelector('.kt-tab-l').textContent=labels[id]||'';
         if(id!=='answers'){ b.querySelector('.kt-tab-n').textContent=n[id]||''; b.hidden=!n[id]; }
       }
       ktConvTabsEl.hidden = !(n.links || n.images || n.audio);
@@ -4977,6 +5139,7 @@
           if(prev.length) turn.answers[d.key].prev=prev;
           if(ex && ex.sources && ex.sources.length) turn.answers[d.key].sources=ex.sources;
           if(ex && ex.reasoning) turn.answers[d.key].reasoning=ex.reasoning;
+          if(ex && ex.images && ex.images.length) turn.answers[d.key].images=ex.images;
         }
         ktRefreshTurnTabs(turn);
         const owner=ktAllSessions.find(x=>(x.turns||[]).includes(turn));
@@ -4997,7 +5160,7 @@
         ref.st.textContent=ktStatusLabel('done');
         ktShowTiming(ref.card.querySelector('.kt-status'), restored.firstMs!=null ? { firstMs:restored.firstMs, totalMs:restored.totalMs } : null);
         ref.text=(restored.text||'').trim();
-        ref.body.classList.remove('empty'); ktRenderCardBody(ref.body, ref.text, restored.md);
+        ref.body.classList.remove('empty'); ktRenderCardBody(ref.body, ref.text, restored.md, restored.images);
         ref.foot.hidden=false;
         if(turn) ktRefreshTurnTabs(turn);
         return;
@@ -5018,9 +5181,11 @@
       ktShowTiming(ref.card.querySelector('.kt-status'), ktTimingOf(ref));
       const text=(d.text||'').trim();
       ref.text=text;
-      if(text){
-        ref.body.classList.remove('empty'); ktRenderCardBody(ref.body, text, d.md);
+      const images=(turn && turn.answers && turn.answers[d.key] && turn.answers[d.key].images) || [];
+      if(text || images.length){
+        ref.body.classList.remove('empty'); ktRenderCardBody(ref.body, text, d.md, images);
         ref.foot.hidden=false;
+        if(!text){ const cp=ref.foot.querySelector('.kt-copy'); if(cp) cp.remove(); }   // a picture-only answer has no text to copy
       } else {
         ref.body.classList.add('empty');
         ref.body.textContent = st==='captcha' ? TR.ktCaptcha : (ktReasonMsg(d.reason, d.key) || ktStatusLabel(st));   // the full sentence in the body
@@ -5080,13 +5245,16 @@
       const shown=ref.maxLen||0;
       ref.st.textContent=ktStatusLabel('streaming', shown>=1000?`${(shown/1000).toFixed(1)}k`:String(shown));
     }
-    async function ktDoSend(){
+    // `opts` = { text, keys }: a send asked by an agent and confirmed by the user (agent channel). It uses the
+    // given text and providers instead of the composer's, leaves the composer and its attachments alone, and
+    // resolves to { bid, turn, conv } (null when the chat is still busy).
+    async function ktDoSend(opts){
       // While answers are still coming the button is Stop: a new message would be typed into provider pages
       // that are still generating.
-      if(ktIsBusy()){ ktStopAll(); return; }
+      if(ktIsBusy()){ if(opts) return null; ktStopAll(); return; }
       const t=TR;
-      let text=ktInput.value.trim();
-      const keys=[...ktLoadSel()];
+      let text=opts ? opts.text : ktInput.value.trim();
+      const keys=opts ? opts.keys.slice() : [...ktLoadSel()];
       // Attachments with no text used to do nothing at all (a pasted image and Enter: silent). The page of every
       // provider accepts an image-only message, but Kotodama's send, history title and "already sent" mark are
       // all keyed on a text, so the message carries a neutral request in the interface language instead.
@@ -5112,19 +5280,20 @@
       const bid='b'+(ktSeq++)+'-'+Math.random().toString(36).slice(2,8);
       // Attachments go with THIS message: handed to Rust under the broadcast id before any provider is
       // dispatched (every injection of the broadcast picks them up), and the input is cleared of them.
-      const files=ktAttach.splice(0); ktRenderAttach();
+      const files=opts ? [] : ktAttach.splice(0); if(!opts) ktRenderAttach();
       if(files.length){
         try{ await invoke('kotodama_set_attachments',{ broadcastId:bid, files:files.map(f=>({ name:f.name, path:f.path||null, data:f.data||null, mime:f.mime||null })) }); }
         catch(e){ toast(`${t.openError}: ${e}`); }
       }
       const turnGrid=ktAppendTurn(bid, text, keys, files.map(f=>f.name), attachOnly);
       keys.forEach(k=>ktMarkPending(bid, k));
-      ktInput.value=''; ktAutoGrow(); ktInput.focus();
+      if(!opts){ ktInput.value=''; ktAutoGrow(); ktInput.focus(); }
       // session bookkeeping: append the turn, title from the first message, persist
       const recipeRef = activeRecipe.kind==='key' ? 'key:'+activeRecipe.key : 'id:'+activeRecipe.id;
       const turn={ text, answers:{}, at:Date.now(), recipe:recipeRef, recipeName:recipeNameFor(recipeRef) };
       if(files.length){ turn.files=files.map(f=>f.name); if(attachOnly) turn.attachOnly=true; }
       keys.forEach(k=>{ turn.answers[k]={status:'pending', text:''}; });
+      const convId=ktSession.id;
       const hadTurns=ktSession.turns.length>0;
       // the title of a conversation that starts from an attachment alone is the file names, not the neutral request
       if(!ktSession.title) ktSession.title=(attachOnly && files.length ? files.map(f=>f.name).join(', ') : text).replace(/\s+/g,' ').slice(0,48);
@@ -5161,6 +5330,7 @@
         for(const k of warm){  if(ktStoppedBids.has(bid)) break; await ktDispatchKey(bid, k, sendText, turn, false); }
         for(const k of fresh){ if(ktStoppedBids.has(bid)) break; await ktDispatchKey(bid, k, sendText, turn, true); }
       }catch(e){ toast(`${t.openError}: ${e}`); }
+      return { bid, turn, conv:convId };
     }
     /* ===================== KOTODAMA SIDEBAR (history) + RECIPES MENU (composer) =====================
        The sidebar holds the history only; the recipes are chosen from a button inside the composer. What used
@@ -5480,7 +5650,7 @@
       for(const k of ktLoadSel()){ if(ktStarted[k]) return; }
       ktPrewarm();
     });
-    document.getElementById('ktSend').addEventListener('click', ktDoSend);
+    document.getElementById('ktSend').addEventListener('click', ()=>ktDoSend());
     // Icon-only button: its name and shortcut live in title + aria-label, composed per platform
     // (Ctrl+Shift+O, Cmd+Shift+O on macOS).
     function ktNewTip(){
@@ -6161,6 +6331,244 @@
       // The Recipes rows list only the providers that are on: rebuilt on the way in, so a provider switched
       // on or off in the Providers tab a moment ago is already right (unsaved choices live in captured*).
       if(name==='shortcuts') buildShortcutRows();
+      if(name==='integrations') mcpRefresh();
+    }
+
+    /* --- Integrations tab: the app's --mcp server in Claude Code and Codex (mcp_register.rs) --- */
+    const MCP_INSTALL_URL = { claude:'https://github.com/anthropics/claude-code', codex:'https://github.com/openai/codex' };
+    const MCP_STATE = { missing:['mcpMissing',''], absent:['mcpAbsent',''], ok:['mcpOk','ok'], other:['mcpOther','warn'], error:['mcpError','warn'] };
+    const MCP_ACTION = { missing:'mcpInstall', absent:'mcpRegister', ok:'mcpRemove', other:'mcpUpdate', error:'mcpRetry' };
+    const mcpEsc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    let mcpDev = false, mcpBusy = false;
+    // Error codes from mcp_register.rs; a client's own message (`cli:...`) is kept as detail after the sentence.
+    function mcpErrText(code, label){
+      const k = { dev:'mcpDev', missing:'mcpErrMissing', noexe:'mcpErrNoExe', timeout:'mcpErrTimeout' }[code];
+      if(k) return TR[k].replace('{client}', label);
+      const detail = code.startsWith('cli:') ? code.slice(4).trim() : code;
+      return TR.mcpErrCli.replace('{client}', label) + (detail ? ' ' + detail : '');
+    }
+    function mcpRow(c, checking){
+      const [lbl, cls] = MCP_STATE[c.state] || MCP_STATE.error;
+      const act = MCP_ACTION[c.state] || 'mcpRetry';
+      // A development build is never registered: its path is a build folder (the button says why).
+      const devBlock = mcpDev && c.state !== 'missing' && c.state !== 'ok';
+      const off = checking || devBlock || mcpBusy;
+      const title = c.state === 'error' ? c.detail : (c.registered || '');
+      return `<div class="nm mcp-row" data-client="${mcpEsc(c.id)}">${mcpEsc(c.label)}</div>`
+        + `<div class="c mcp-row"><span class="mcp-pill ${checking ? '' : cls}" title="${mcpEsc(checking ? '' : title)}">${mcpEsc(checking ? TR.mcpChecking : TR[lbl])}</span></div>`
+        + `<div class="mcp-row"><button class="btn" type="button" data-mcp="${mcpEsc(c.state)}" data-client="${mcpEsc(c.id)}"${off ? ' disabled' : ''}`
+        + `${devBlock ? ` title="${mcpEsc(TR.mcpDev)}"` : ''}>${mcpEsc(TR[act])}</button></div>`;
+    }
+    function mcpRender(st, checking){
+      const tbl = document.getElementById('mcpTbl');
+      tbl.querySelectorAll('.mcp-row').forEach(e=>e.remove());
+      tbl.insertAdjacentHTML('beforeend', st.clients.map(c=>mcpRow(c, checking)).join(''));
+      document.getElementById('mcpExe').textContent = checking ? '' : (st.dev ? TR.mcpDev : TR.mcpExe.replace('{exe}', st.exe + ' --mcp'));
+    }
+    let mcpLast = { dev:false, exe:'', clients:[{id:'claude',label:'Claude Code',state:'absent'},{id:'codex',label:'Codex',state:'absent'}] };
+    async function mcpRefresh(){
+      if(!invoke) return;
+      mcpRender(mcpLast, true);
+      try { const st = await invoke('mcp_status'); mcpDev = !!st.dev; mcpLast = st; mcpRender(st, false); }
+      catch(e){ document.getElementById('mcpExe').textContent = TR.mcpErrStatus; }
+    }
+    document.getElementById('mcpTbl').addEventListener('click', async e=>{
+      const b = e.target.closest('button[data-mcp]'); if(!b || b.disabled || mcpBusy) return;
+      const client = b.dataset.client, state = b.dataset.mcp;
+      const label = (mcpLast.clients.find(c=>c.id===client) || {}).label || client;
+      if(state === 'missing'){ invoke('open_url', { url: MCP_INSTALL_URL[client] }).catch(()=>{}); return; }
+      mcpBusy = true;
+      document.querySelectorAll('#mcpTbl .btn').forEach(x=>x.disabled=true);
+      b.textContent = TR.mcpChecking;
+      try {
+        if(state === 'ok'){ await invoke('mcp_unregister', { client }); toast(TR.mcpRemoved.replace('{client}', label)); }
+        else { const r = await invoke('mcp_register', { client }); if(r.state === 'ok') toast(TR.mcpRegistered.replace('{client}', label)); }
+      } catch(err){ toast(mcpErrText(String(err), label)); }
+      mcpBusy = false;
+      mcpRefresh();
+    });
+
+    /* --- Channel for agents (agent_channel.rs): the switch, the providers agents may reach, the send log --- */
+    // `var`: the settings loader may run before this block was evaluated (see apb-check-index-js).
+    var agentOff = new Set();
+    // The channel's numbers and provider lists, from Rust only (agent_config): never written here.
+    var agentCfg = null;
+    async function agentLoadCfg(){ try{ agentCfg = await invoke('agent_config'); }catch(e){} return agentCfg; }
+    // A text with the channel's numbers put in: {gap} {perHour} {same} {days}.
+    const agentFill = t => !agentCfg ? t : String(t||'').replace('{gap}', agentCfg.gapSecs).replace('{perHour}', agentCfg.perHour)
+      .replace('{same}', agentCfg.sameMins).replace('{days}', agentCfg.logDays);
+    const setAgentChannel = document.getElementById('setAgentChannel');
+    const agentName = k => (PROVIDERS[k]||{}).name || k;
+    // One provider with its checkbox: the Integrations grid and the confirmation table use the same label.
+    function agentProvLabel(cls, k, on, off, title){
+      let ic=''; try{ ic = ktTileBits(k).svg; }catch(e){}
+      return `<label class="agent-prov ${cls}${off ? ' off' : ''}" title="${mcpEsc(title||'')}"><input type="checkbox" data-k="${mcpEsc(k)}"${on ? ' checked' : ''}${off ? ' disabled' : ''}>`
+        + `<span class="ic">${ic}</span><span class="nm">${mcpEsc(agentName(k))}</span></label>`;
+    }
+    // Also called by the settings loader: only hoisted names and the DOM here (a `const` of this block may not exist yet).
+    function agentSubSync(){
+      const on = document.getElementById('setAgentChannel').checked;
+      document.getElementById('agentSub').classList.toggle('on', on);
+      if(on) agentLoadCfg().then(()=>{ try{ agentRenderGrid(); }catch(e){} });
+    }
+    function agentRenderGrid(){
+      if(!agentCfg) return;
+      const excluded = new Set(agentCfg.excluded), terms = new Set(agentCfg.terms);
+      const why = k => excluded.has(k) ? TR.agentClaudeOff : (!terms.has(k) ? TR.agentNotInTerms : '');
+      const keys = TC_KEYS.filter(k=>PROVIDERS[k]);
+      document.getElementById('agentGrid').innerHTML = keys.map(k=>agentProvLabel('agent-cell', k, !why(k) && !agentOff.has(k), !!why(k), why(k))).join('');
+      // The reason of a provider that is never available is written out, not only in its tooltip.
+      document.getElementById('agentNote').textContent = keys.filter(k=>excluded.has(k)).map(k=>`${agentName(k)}: ${TR.agentClaudeOff}`).join(' · ');
+      document.getElementById('agentLogHint').textContent = agentFill(TR.agentLogHint);
+    }
+    document.getElementById('agentGrid').addEventListener('change', e=>{
+      const k = e.target.dataset && e.target.dataset.k; if(!k) return;
+      if(e.target.checked) agentOff.delete(k); else agentOff.add(k);
+    });
+    setAgentChannel.addEventListener('change', async ()=>{
+      agentSubSync();
+      if(!setAgentChannel.checked) return;
+      let seen = false; try{ seen = localStorage.getItem('kotodama.agentNotice') === '1'; }catch(e){}
+      if(seen) return;
+      await agentLoadCfg();
+      // First activation: the whole notice, once. "No" turns the switch back off.
+      askConfirm(agentFill(TR.agentNoticeText), ()=>{ try{ localStorage.setItem('kotodama.agentNotice', '1'); }catch(e){} },
+        { title: TR.agentNoticeTitle, ok: TR.agentNoticeOk, onCancel: replaced=>{ if(!replaced){ setAgentChannel.checked = false; agentSubSync(); } } });
+    });
+    document.getElementById('agentLogOpen').addEventListener('click', ()=>{ invoke('agent_log_open').catch(e=>toast(String(e))); });
+
+    /* --- Agent request: the confirmation window, then the send through the normal chat --- */
+    const agentReqOverlay = document.getElementById('agentReqOverlay');
+    const arPrompt = document.getElementById('arPrompt');
+    let agentReq = null, agentTick = null, agentLimT = null;
+    function agentLimitText(p, perHour){
+      if(p.hour >= perHour) return [TR.agentHourFull, true];
+      if(p.same) return [agentFill(TR.agentSame), true];
+      if(p.wait > 0) return [TR.agentWait.replace('{s}', p.wait), true];
+      return [TR.agentReady, false];
+    }
+    // Built once per request; a refresh only updates the cells, so the keyboard focus and the user's ticks stay.
+    function agentRenderTbl(){
+      const r = agentReq; if(!r) return;
+      document.getElementById('arTbl').innerHTML =
+        `<div class="mcp-th">${mcpEsc(TR.agentColProvider)}</div><div class="mcp-th c">${mcpEsc(TR.agentColNext)}</div><div class="mcp-th c">${mcpEsc(TR.agentColHour)}</div>`
+        + r.providers.map(p=>agentProvLabel('ar-prov', p.key, p.ok, !p.ok) + `<div class="c" data-next="${mcpEsc(p.key)}"></div><div class="c" data-hour="${mcpEsc(p.key)}"></div>`).join('');
+      agentUpdateTbl();
+    }
+    function agentUpdateTbl(){
+      const r = agentReq; if(!r || !agentCfg) return;
+      const tbl = document.getElementById('arTbl');
+      r.providers.forEach(p=>{
+        const [txt, warn] = agentLimitText(p, agentCfg.perHour);
+        const cb = tbl.querySelector(`input[data-k="${CSS.escape(p.key)}"]`);
+        if(cb){ if(cb.disabled && p.ok) cb.checked = true; if(!p.ok) cb.checked = false; cb.disabled = !p.ok; cb.closest('label').classList.toggle('off', !p.ok); }
+        const next = tbl.querySelector(`[data-next="${CSS.escape(p.key)}"]`);
+        if(next){ next.textContent = txt; next.classList.toggle('warn', warn); }
+        const hour = tbl.querySelector(`[data-hour="${CSS.escape(p.key)}"]`);
+        if(hour) hour.textContent = `${p.hour}/${agentCfg.perHour}`;
+      });
+    }
+    function agentRefreshLimits(){
+      const r = agentReq; if(!r) return;
+      invoke('agent_limits', { id: r.id, prompt: arPrompt.value }).then(list=>{ if(agentReq === r){ r.providers = list; agentUpdateTbl(); } }).catch(()=>{});
+    }
+    async function agentOpen(r){
+      if(!r || !r.id || (agentReq && agentReq.id === r.id)) return;
+      agentReq = r;
+      // Without the channel's numbers the window cannot work: the request then expires in Rust.
+      if(!await agentLoadCfg() || agentReq !== r) return;
+      document.getElementById('arTitle').textContent = TR.agentReqTitle.replace('{client}', r.client);
+      document.getElementById('arKind').textContent = r.tool === 'research' ? TR.agentReqResearch : (r.tool === 'generate_image' ? TR.agentReqImage : TR.agentReqAsk);
+      arPrompt.value = r.prompt || '';
+      const ref = r.recipe || '';
+      document.getElementById('arRecipe').textContent = ref ? TR.agentReqRecipe.replace('{r}', recipeNameFor(ref) || ref) : '';
+      document.getElementById('arErr').textContent = '';
+      document.getElementById('arTbl').innerHTML = '';
+      agentRenderTbl();
+      openModal(agentReqOverlay);
+      setTimeout(()=>arPrompt.focus(), 50);
+      const tick = ()=>{
+        const left = Math.max(0, Math.round((agentReq.expiresAt - Date.now())/1000));
+        document.getElementById('arTimer').textContent = TR.agentReqExpires.replace('{s}', left);
+        if(left <= 0){ agentClose(); toast(TR.agentReqExpired); }
+      };
+      clearInterval(agentTick); agentTick = setInterval(()=>{ if(agentReq) tick(); }, 1000); tick();
+      // A provider whose 30 s gap ends while the window is open becomes available without reopening it.
+      clearInterval(agentLimT); agentLimT = setInterval(agentRefreshLimits, 5000);
+    }
+    function agentClose(){
+      clearInterval(agentTick); clearInterval(agentLimT); agentTick = agentLimT = null;
+      agentReq = null; agentReqOverlay.classList.remove('show');
+    }
+    function agentDecline(){
+      const r = agentReq; if(!r) return;
+      invoke('agent_decide', { id: r.id, accept: false, prompt: '', providers: [] }).catch(()=>{});
+      agentClose();
+    }
+    let agentPromptT = null;
+    arPrompt.addEventListener('input', ()=>{ clearTimeout(agentPromptT); agentPromptT = setTimeout(agentRefreshLimits, 400); });
+    document.getElementById('arDecline').addEventListener('click', agentDecline);
+    agentReqOverlay.addEventListener('keydown', e=>{ if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); agentDecline(); } });
+    document.getElementById('arSend').addEventListener('click', async ()=>{
+      const r = agentReq; if(!r) return;
+      const err = document.getElementById('arErr');
+      const keys = [...document.querySelectorAll('#arTbl input[data-k]')].filter(x=>x.checked && !x.disabled).map(x=>x.dataset.k);
+      const prompt = arPrompt.value.trim();
+      if(!prompt){ arPrompt.focus(); return; }
+      if(!keys.length){ err.textContent = TR.agentNone; return; }
+      if(ktIsBusy()){ err.textContent = TR.agentReqBusy; return; }
+      let chosen;
+      try { chosen = await invoke('agent_decide', { id: r.id, accept: true, prompt, providers: keys }); }
+      catch(e){
+        const m = String(e);
+        if(m.startsWith('rate:')){ err.textContent = TR.agentErrRate.replace('{p}', agentName(m.slice(5))); agentRefreshLimits(); }
+        else if(m === 'expired'){ agentClose(); toast(TR.agentReqExpired); }
+        else err.textContent = m;
+        return;
+      }
+      agentClose();
+      toast(TR.agentReqSent.replace('{client}', r.client));
+      agentRun(r, prompt, chosen);
+    });
+    function agentRecipeLi(ref){
+      const [kind, val] = [ref.slice(0, ref.indexOf(':')), ref.slice(ref.indexOf(':')+1)];
+      if(!val) return null;
+      return recipesEl.querySelector(kind === 'key' ? `.recipe[data-key="${CSS.escape(val)}"]` : `.recipe[data-id="${CSS.escape(val)}"]`);
+    }
+    // The confirmed request becomes a normal conversation; when every provider has answered, the answers and the
+    // links go back to the agent. The recipe is applied for this send only. Whatever goes wrong, the agent gets an
+    // answer: the channel is never left waiting.
+    async function agentRun(r, prompt, keys){
+      let result = { error: 'failed' };
+      try {
+        const ref = r.recipe || 'key:neutral';
+        const li = agentRecipeLi(ref) || agentRecipeLi('key:neutral');
+        const prevLi = recipesEl.querySelector('.recipe.active');
+        if(ktIsBusy()){ result = { error: 'busy' }; return; }   // before ktNewConversation: never clear a chat that is answering
+        ktNewConversation();
+        if(li) selectRecipe(li);
+        // ktDoSend wraps the text with the active recipe before its first await: the user's recipe comes back right after.
+        const pending = ktDoSend({ text: prompt, keys });
+        if(prevLi && li && prevLi !== li) selectRecipe(prevLi);
+        const sent = await pending;
+        if(!sent){ result = { error: 'busy' }; return; }
+        const t0 = Date.now();
+        await new Promise(res=>{
+          const iv = setInterval(()=>{
+            const done = keys.every(k=>{ const a = sent.turn.answers[k]; return a && a.status !== 'pending'; });
+            // Gives up a little before Rust does (agent_config), so the agent gets what arrived instead of a timeout.
+          if(done || Date.now() - t0 > agentCfg.answerWaitSecs*1000){ clearInterval(iv); res(); }
+          }, 1000);
+        });
+        const ex = ktCollectExtras(sent.turn);
+        result = {
+          conversation: sent.conv,
+          answers: keys.map(k=>{ const a = sent.turn.answers[k] || {}; return { key: k, name: agentName(k), status: a.status || 'error', md: a.md || a.text || '', images: (a.images || []).map(x=>x.file) }; }),
+          links: ex.links.map(l=>({ url: l.url, title: l.title || '', by: [...l.by].filter(Boolean).map(agentName) })),
+        };
+      } finally {
+        invoke('agent_result', { id: r.id, result }).catch(()=>{});
+      }
     }
     document.getElementById('setTabs').addEventListener('click', e=>{
       const b=e.target.closest('.set-tab'); if(b) settingsShowTab(b.dataset.tab);
@@ -6349,6 +6757,9 @@
       setAutostart.checked=!!currentSettings.autostart;
       setAlwaysOnTop.checked=!!currentSettings.always_on_top;
       setLowPower.checked=!!currentSettings.low_power;
+      document.getElementById('setMcpHistory').checked=!!currentSettings.mcp_history;
+      document.getElementById('setAgentChannel').checked=!!currentSettings.agent_channel;
+      agentOff=new Set(currentSettings.agent_providers_off||[]); agentSubSync();
       setUa.value=currentSettings.custom_user_agent||'';
       setQwenTrusted.checked=!!currentSettings.qwen_trusted_input; setQwenTrusted.dataset.touched='';
       renderProviderXfer();
@@ -6399,7 +6810,7 @@
       const piBefore = provIconsAllowed();
       const provIconsChanged = piTouched && (!piDecided || setProvIcons.checked !== piBefore);
       const piFetch = piTouched ? setProvIcons.checked : currentSettings.fetch_provider_icons;
-      const desired={ ...currentSettings, language:setLang.value, hotkey:capturedHotkey, provider_hotkey:ph, monitor_enabled:rhGlobalNotify.checked, gesture_menu:setGesture.checked, fetch_provider_icons:piFetch, prov_icons_decided:(piTouched || piDecided), autostart:setAutostart.checked, always_on_top:setAlwaysOnTop.checked, low_power:setLowPower.checked, custom_user_agent:ua, qwen_trusted_input:(qwTouched ? setQwenTrusted.checked : !!currentSettings.qwen_trusted_input), qwen_trusted_input_decided:(qwTouched || !!currentSettings.qwen_trusted_input_decided), theme:setTheme.value, default_provider:setProvider.value, recipe:setRecipe.value, recipe_hotkeys:rh, recipe_notify:rn, recipe_menu:rm, recipe_read:rr, recipe_provider:rp, kt_temp_providers:(function(){ const m={}; document.querySelectorAll('.prov-xfer-temp input[data-prov]').forEach(cb=>{ if(!cb.disabled) m[cb.dataset.prov]=cb.checked; }); return m; })() };
+      const desired={ ...currentSettings, language:setLang.value, hotkey:capturedHotkey, provider_hotkey:ph, monitor_enabled:rhGlobalNotify.checked, gesture_menu:setGesture.checked, fetch_provider_icons:piFetch, prov_icons_decided:(piTouched || piDecided), autostart:setAutostart.checked, always_on_top:setAlwaysOnTop.checked, low_power:setLowPower.checked, mcp_history:document.getElementById('setMcpHistory').checked, agent_channel:document.getElementById('setAgentChannel').checked, agent_providers_off:[...agentOff], custom_user_agent:ua, qwen_trusted_input:(qwTouched ? setQwenTrusted.checked : !!currentSettings.qwen_trusted_input), qwen_trusted_input_decided:(qwTouched || !!currentSettings.qwen_trusted_input_decided), theme:setTheme.value, default_provider:setProvider.value, recipe:setRecipe.value, recipe_hotkeys:rh, recipe_notify:rn, recipe_menu:rm, recipe_read:rr, recipe_provider:rp, kt_temp_providers:(function(){ const m={}; document.querySelectorAll('.prov-xfer-temp input[data-prov]').forEach(cb=>{ if(!cb.disabled) m[cb.dataset.prov]=cb.checked; }); return m; })() };
       // `set_settings` ignores the Qwen consent on purpose (only an explicit answer changes it), so the switch
       // is saved through the same command as the dialog's answer; an empty broadcast id only stores it.
       if(qwTouched){ await invoke('kotodama_qwen_decision',{broadcastId:'', key:'qwen', accept:setQwenTrusted.checked}).catch(()=>{}); }
@@ -7239,7 +7650,11 @@
       listen('app://kotodama-blocked', e=>{ ktOnBlocked(e.payload||{}); ktSyncAllRetry(); });
       listen('app://kotodama-conv', e=>{ ktOnConv(e.payload||{}); });
       listen('app://kotodama-audio', e=>{ ktOnAudio(e.payload||{}); });
-      listen('app://kotodama-extras', e=>{ const d=e.payload||{}; ktPendingExtras[`${d.broadcastId}:${d.key}`]={ sources:d.sources||[], reasoning:d.reasoning||'' }; });
+      listen('app://kotodama-extras', e=>{ const d=e.payload||{}; ktPendingExtras[`${d.broadcastId}:${d.key}`]={ sources:d.sources||[], reasoning:d.reasoning||'', images:d.images||[] }; });
+      // Agent channel: a request waiting for the user's confirmation (also one emitted before this page was ready).
+      listen('app://agent-request', e=>agentOpen(e.payload||{}));
+      listen('app://agent-request-closed', e=>{ const d=e.payload||{}; if(agentReq && agentReq.id===d.id){ agentClose(); toast(TR.agentReqExpired); } });
+      invoke('agent_pending').then(r=>{ if(r) agentOpen(r); }).catch(()=>{});
       document.getElementById('ktVerifySkip').addEventListener('click', ()=>{
         if(!ktVerifyActive || ktBlocks.length<2) return;
         const at=ktBlocks.findIndex(b=>b.bid===ktVerifyActive.bid && b.key===ktVerifyActive.key);

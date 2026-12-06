@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agent-limits"
+description = "Enables the agent_limits command without any pre-configured scope."
+commands.allow = ["agent_limits"]
+
+[[permission]]
+identifier = "deny-agent-limits"
+description = "Denies the agent_limits command without any pre-configured scope."
+commands.deny = ["agent_limits"]

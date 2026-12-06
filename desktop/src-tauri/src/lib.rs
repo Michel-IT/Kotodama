@@ -7,6 +7,7 @@
 //! - `settings` : user settings persistence.
 
 mod admin;
+mod agent_channel;
 #[cfg(target_os = "macos")]
 mod services;
 mod audio;
@@ -18,6 +19,9 @@ mod display_watch;
 mod favicons;
 mod gesture;
 mod kotodama;
+mod mcp;
+mod mcp_register;
+mod mcp_tools;
 mod netread;
 mod pending_paste;
 mod plaintext;
@@ -1946,7 +1950,8 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
         return Ok(()); // no update: nothing to do
     };
     update
-        .download_and_install(|_chunk, _total| {}, || {})
+        // Downloaded: the agents' `--mcp` servers would keep the executable locked (Windows) and fail the install.
+        .download_and_install(|_chunk, _total| {}, mcp_register::stop_mcp_servers)
         .await
         .map_err(|e| e.to_string())?;
     app.restart() // does not return (restarts the process) → coerce to Result
@@ -1961,15 +1966,19 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
 /// historic behaviour and the one that makes nobody worse off.
 #[cfg(windows)]
 pub(crate) fn read_low_power_pref() -> bool {
-    let Ok(appdata) = std::env::var("APPDATA") else { return false };
-    let path = std::path::Path::new(&appdata)
-        .join("com.kotodama.app")
-        .join("settings.json");
+    let Some(path) = settings::config_dir_early().map(|d| d.join("settings.json")) else { return false };
     let Ok(raw) = std::fs::read_to_string(path) else { return false };
     serde_json::from_str::<serde_json::Value>(&raw)
         .ok()
         .and_then(|v| v.get("low_power").and_then(|b| b.as_bool()))
         .unwrap_or(false)
+}
+
+/// `<exe> --mcp`: the app as an MCP server on stdio, for agents such as Claude Code and Codex (see `mcp.rs`).
+/// Runs BEFORE anything of Tauri: no window, no tray, no single-instance lock (which would hand the argument to
+/// the open app and exit), no network port. Returns the exit code.
+pub fn run_mcp() -> i32 {
+    mcp_tools::run()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2206,6 +2215,8 @@ pub fn run() {
                     let _ = main.show();
                     let _ = main.set_focus();
                 }
+                // Agent channel (named pipe / Unix socket): requests from the `--mcp` process, each confirmed by the user.
+                agent_channel::start(handle.clone());
                 // Debug-only, gated on KOTODAMA_TEST_OOPS: forces a real chrome-error on the main
                 // window shortly after startup, so the Oops-page watchdog/buttons can be exercised
                 // on demand instead of waiting for the real (intermittent, environment-specific)
@@ -2655,9 +2666,9 @@ pub fn run() {
             kotodama::kotodama_file_info,
             kotodama::kotodama_read_aloud,
             kotodama::kotodama_regenerate,
-            kotodama::kotodama_audio_load,
-            kotodama::kotodama_audio_export,
-            kotodama::kotodama_audio_delete,
+            kotodama::kotodama_media_load,
+            kotodama::kotodama_media_export,
+            kotodama::kotodama_media_delete,
             kotodama::kotodama_prewarm,
             kotodama::kotodama_push,
             kotodama::provider_login_probe,
@@ -2672,6 +2683,15 @@ pub fn run() {
             terms::terms_set_providers,
             terms::terms_consent_json,
             terms::terms_export_file,
+            mcp_register::mcp_status,
+            mcp_register::mcp_register,
+            mcp_register::mcp_unregister,
+            agent_channel::agent_decide,
+            agent_channel::agent_limits,
+            agent_channel::agent_result,
+            agent_channel::agent_log_open,
+            agent_channel::agent_pending,
+            agent_channel::agent_config,
             get_kotodama_sessions,
             save_kotodama_sessions,
             inline_toast,

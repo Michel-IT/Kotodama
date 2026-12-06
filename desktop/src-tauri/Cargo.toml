@@ -16,6 +16,7 @@ crate-type = ["lib", "cdylib", "staticlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+serde_json = "1"                      # reads tauri.conf.json for APP_PRODUCT_NAME / APP_IDENTIFIER (already in the tree)
 
 [dependencies]
 # `unstable` -> multi-webview (window.add_child); `tray-icon`+`image-png` -> system tray;
@@ -49,6 +50,10 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_KeyboardAndMouse",   # SendInput: inline transform (simulated Ctrl+C / Ctrl+V)
     "Win32_Security",                    # TokenElevation: is the target window running as administrator
     "Win32_System_Threading",            # OpenProcess / OpenProcessToken for that check
+    "Win32_System_Pipes",                # agent channel: named pipe between `--mcp` and the running app
+    "Win32_Storage_FileSystem",          # PIPE_ACCESS_DUPLEX, FlushFileBuffers
+    "Win32_Security_Authorization",      # the pipe's DACL from an SDDL string (current user only)
+    "Win32_System_IO",                   # ConnectNamedPipe signature
 ] }
 # WebView2 COM interfaces (CookieManager, WebResourceResponseReceived) for provider login-state
 # probing. `windows` follows webview2-com-sys's own pin (0.61 with webview2-com 0.38, 0.62 with 0.39 since
